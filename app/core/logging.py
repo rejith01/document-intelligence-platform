@@ -5,7 +5,7 @@ LOG_FORMAT = "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 
 
 def setup_logging():
-    log_level = logging.getLevelName(settings.log_level.upper())
+    log_level = logging.getLevelNamesMapping()[settings.log_level.upper()]
 
     logging.basicConfig(
         level=log_level,
