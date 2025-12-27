@@ -7,8 +7,13 @@ class Settings(BaseSettings):
     environment: str = Field(default="development")
     log_level: str = Field(default="INFO")
 
+    database_url: str = Field(
+        default="sqlite+aiosqlite:///./dev.db",
+    )
+
     class Config:
         env_file = ".env"
+        case_sensitive = False
         extra = "ignore"   # <-- THIS LINE IS CRITICAL
 
 
