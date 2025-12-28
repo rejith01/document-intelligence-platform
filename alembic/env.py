@@ -3,6 +3,7 @@ from sqlalchemy import pool
 from app.core.config import settings
 from app.db.base import Base
 from app.models import document  # noqa
+from app.models import document_version 
 from logging.config import fileConfig
 
 from sqlalchemy import engine_from_config
