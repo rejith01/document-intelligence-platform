@@ -5,11 +5,13 @@ from app.db.base import Base
 from app.models import document  # noqa
 from app.models import document_version 
 from logging.config import fileConfig
-
+from app.models import workflow_step  # noqa
+from app.models import user
 from sqlalchemy import engine_from_config
 from sqlalchemy import pool
-
+from app.models import workflow_run
 from alembic import context
+from app.models import audit_log 
 
 def get_url():
     return settings.database_url

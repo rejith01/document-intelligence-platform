@@ -36,3 +36,9 @@ class DocumentVersion(Base, TimestampMixin):
         "Document",
         back_populates="versions",
     )
+    
+    workflow_runs = relationship(
+    "WorkflowRun",
+    back_populates="document_version",
+    cascade="all, delete-orphan",
+)
