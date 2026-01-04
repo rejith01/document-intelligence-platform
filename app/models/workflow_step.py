@@ -58,3 +58,8 @@ class WorkflowStep(Base, TimestampMixin):
         "WorkflowRun",
         back_populates="steps",
     )
+
+    error_message: Mapped[str | None] = mapped_column(
+    String(length=512),
+    nullable=True,
+    )
