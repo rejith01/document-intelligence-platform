@@ -7,3 +7,9 @@ class AuditLogRepository(BaseRepository):
         await self.session.commit()
         await self.session.refresh(log)
         return log
+    
+    async def delete(self, log: AuditLog):
+        raise RuntimeError("Audit logs are immutable and cannot be deleted")
+
+    async def update(self, *args, **kwargs):
+        raise RuntimeError("Audit logs are immutable and cannot be updated")

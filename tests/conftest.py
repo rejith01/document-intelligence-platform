@@ -4,6 +4,7 @@ from app.repositories.workflow_run import WorkflowRunRepository
 from app.repositories.workflow_step import WorkflowStepRepository
 from app.services.workflow_run_service import WorkflowRunService
 from typing import AsyncGenerator
+from app.repositories.audit_log import AuditLogRepository
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import (  # noqa: F401
     document,
@@ -75,7 +76,8 @@ async def session(engine) -> AsyncGenerator[AsyncSession, None]:
         
 @pytest.fixture
 def step_repo(session):
-    return WorkflowStepRepository(session)
+    audit_repo = AuditLogRepository(session)
+    return WorkflowStepRepository(session, audit_repo)
 
 
 @pytest.fixture

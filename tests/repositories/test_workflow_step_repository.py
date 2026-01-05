@@ -4,13 +4,16 @@ from app.models.document import Document
 from app.models.document_version import DocumentVersion
 from app.models.workflow_run import WorkflowRun, WorkflowRunStatus
 from app.models.workflow_step import WorkflowStep, WorkflowStepStatus
+
 from app.repositories.document import DocumentRepository
 from app.repositories.workflow_run import WorkflowRunRepository
 from app.repositories.workflow_step import WorkflowStepRepository
+from app.repositories.audit_log import AuditLogRepository
 
 
 @pytest.mark.asyncio
 async def test_create_workflow_step(session):
+    # ---- Setup document
     doc_repo = DocumentRepository(session)
     document = await doc_repo.create(Document(name="Step Test"))
 
@@ -24,6 +27,7 @@ async def test_create_workflow_step(session):
     await session.commit()
     await session.refresh(version)
 
+    # ---- Setup workflow run
     run_repo = WorkflowRunRepository(session)
     run = await run_repo.create(
         WorkflowRun(
@@ -33,7 +37,9 @@ async def test_create_workflow_step(session):
         )
     )
 
-    step_repo = WorkflowStepRepository(session)
+    # ---- NEW: audit + step repository wiring
+    audit_repo = AuditLogRepository(session)
+    step_repo = WorkflowStepRepository(session, audit_repo)
 
     step = WorkflowStep(
         workflow_run_id=run.id,
@@ -51,6 +57,7 @@ async def test_create_workflow_step(session):
 
 @pytest.mark.asyncio
 async def test_multiple_steps_ordered_correctly(session):
+    # ---- Setup document
     doc_repo = DocumentRepository(session)
     document = await doc_repo.create(Document(name="Ordering Test"))
 
@@ -64,6 +71,7 @@ async def test_multiple_steps_ordered_correctly(session):
     await session.commit()
     await session.refresh(version)
 
+    # ---- Setup workflow run
     run_repo = WorkflowRunRepository(session)
     run = await run_repo.create(
         WorkflowRun(
@@ -73,7 +81,9 @@ async def test_multiple_steps_ordered_correctly(session):
         )
     )
 
-    step_repo = WorkflowStepRepository(session)
+    # ---- NEW: audit + step repository wiring
+    audit_repo = AuditLogRepository(session)
+    step_repo = WorkflowStepRepository(session, audit_repo)
 
     step1 = WorkflowStep(
         workflow_run_id=run.id,
@@ -81,6 +91,7 @@ async def test_multiple_steps_ordered_correctly(session):
         step_order=1,
         status=WorkflowStepStatus.COMPLETED,
     )
+
     step2 = WorkflowStep(
         workflow_run_id=run.id,
         step_name="Classification",
