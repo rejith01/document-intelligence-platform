@@ -1,0 +1,3 @@
+
+class InvalidWorkflowRunTransition(Exception):
+    pass
