@@ -54,3 +54,13 @@ class ExtractedWorkflowState(ClassifiedWorkflowState):
 
 class FinalizedWorkflowState(ExtractedWorkflowState):
     finalized: bool
+
+
+class EmbeddingDescriptor(TypedDict):
+    chunk_id: str
+    vector: list[float]
+    vector_hash: str
+    model: str
+
+class EmbeddedWorkflowState(ChunkedWorkflowState):
+    embedding_descriptors: list[EmbeddingDescriptor]
