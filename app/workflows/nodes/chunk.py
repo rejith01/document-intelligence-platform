@@ -1,5 +1,4 @@
 import hashlib
-import uuid
 from typing import List
 
 from app.workflows.types import (
@@ -15,6 +14,14 @@ def _hash(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _chunk_id(content: str, index: int) -> str:
+    """
+    Deterministic chunk id based on content + index.
+    """
+    raw = f"{index}:{content}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
 def chunk_node(state: WorkflowState) -> ChunkedWorkflowState:
     """
     Deterministically split raw_text into fixed-size chunks.
@@ -23,7 +30,6 @@ def chunk_node(state: WorkflowState) -> ChunkedWorkflowState:
     # -----------------------------
     # Validation
     # -----------------------------
-
     if "raw_text" not in state:
         raise RuntimeError("raw_text is required for chunking")
 
@@ -38,14 +44,13 @@ def chunk_node(state: WorkflowState) -> ChunkedWorkflowState:
     # -----------------------------
     # Chunking
     # -----------------------------
-
     chunks: List[ChunkDescriptor] = []
 
     for i in range(0, len(raw_text), CHUNK_SIZE):
         content = raw_text[i : i + CHUNK_SIZE]
 
         descriptor: ChunkDescriptor = {
-            "chunk_id": str(uuid.uuid4()),
+            "chunk_id": _chunk_id(content, len(chunks)),
             "index": len(chunks),
             "content": content,
             "content_hash": _hash(content),
@@ -58,7 +63,6 @@ def chunk_node(state: WorkflowState) -> ChunkedWorkflowState:
     # -----------------------------
     # Return new state
     # -----------------------------
-
     return {
         **state,
         "chunk_descriptors": chunks,

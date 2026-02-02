@@ -1,9 +1,11 @@
 import uuid
+from typing import cast, Any
 
 from app.models.document import Document
 from app.repositories.document import DocumentRepository
 from app.repositories.workflow_run import WorkflowRunRepository
 from app.workflows.graph import build_workflow_graph
+from app.workflows.types import WorkflowState
 
 
 class DocumentService:
@@ -37,66 +39,63 @@ class DocumentService:
         return await self.document_repo.get(document_id)
 
     # -------------------------
-    # Workflow execution (Day 8)
+    # Workflow execution
     # -------------------------
 
-    async def run_workflow(self, state: dict) -> None:
-        """
-        Execute the default LangGraph workflow and enforce WorkflowRun truth semantics.
-        """
+    async def run_workflow(self, state: WorkflowState) -> None:
         if self.workflow_run_repo is None:
             raise RuntimeError(
                 "WorkflowRunRepository not configured for DocumentService"
             )
 
-        run_id = state["workflow_run_id"]
+        raw_run_id = state["workflow_run_id"]
+        run_id = raw_run_id if isinstance(raw_run_id, uuid.UUID) else uuid.UUID(raw_run_id)
 
-        # 1️⃣ Mark run as RUNNING (authoritative)
+        # 1️⃣ Mark RUNNING
         await self.workflow_run_repo.mark_running(run_id)
 
-        try:
-            # 2️⃣ Execute LangGraph (orchestration only)
-            await build_workflow_graph.ainvoke(state)  # type: ignore[attr-defined]
+        graph = build_workflow_graph()
 
-            # 3️⃣ Graph completed successfully → mark COMPLETED
+        try:
+            graph_any = cast(Any, graph)
+            await graph_any.ainvoke(cast(dict, state))
+
+            # 3️⃣ Mark COMPLETED
             await self.workflow_run_repo.mark_completed(run_id)
 
         except Exception as exc:
-            # 4️⃣ Any failure → mark FAILED (terminal)
+            # 4️⃣ Mark FAILED
             await self.workflow_run_repo.mark_failed(
                 run_id=run_id,
                 reason=str(exc),
             )
-            # 5️⃣ Preserve failure visibility
             raise
 
     # -------------------------
     # Workflow execution (test injection)
     # -------------------------
 
-    async def run_workflow_with_graph(self, state: dict, graph) -> None:
-        """
-        Execute a provided workflow graph (used for integration tests).
-        """
+    async def run_workflow_with_graph(self, state: WorkflowState, graph) -> None:
         if self.workflow_run_repo is None:
             raise RuntimeError(
                 "WorkflowRunRepository not configured for DocumentService"
             )
 
-        run_id = state["workflow_run_id"]
+        raw_run_id = state["workflow_run_id"]
+        run_id = raw_run_id if isinstance(raw_run_id, uuid.UUID) else uuid.UUID(raw_run_id)
 
-        # 1️⃣ Mark run as RUNNING
+        # 1️⃣ Mark RUNNING
         await self.workflow_run_repo.mark_running(run_id)
 
         try:
-            # 2️⃣ Execute injected graph
-            await graph.ainvoke(state)  # type: ignore[attr-defined]
+            graph_any = cast(Any, graph)
+            await graph_any.ainvoke(cast(dict, state))
 
-            # 3️⃣ Mark COMPLETED if successful
+            # 3️⃣ Mark COMPLETED
             await self.workflow_run_repo.mark_completed(run_id)
 
         except Exception as exc:
-            # 4️⃣ Mark FAILED on any error
+            # 4️⃣ Mark FAILED
             await self.workflow_run_repo.mark_failed(
                 run_id=run_id,
                 reason=str(exc),
