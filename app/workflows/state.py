@@ -1,57 +1,31 @@
-from typing import TypedDict, List, Optional
-
-
+from typing import TypedDict, List, Optional, Dict, Any
+from typing import Dict, Any
 # 🔐 Global schema version
 SCHEMA_VERSION = 2
 
 
 class WorkflowState(TypedDict):
-    # -----------------------------
-    # Schema control
-    # -----------------------------
     schema_version: int
-
-    # -----------------------------
-    # Identity
-    # -----------------------------
     document_id: str
     document_version_id: str
     workflow_run_id: str
-
-    # -----------------------------
-    # Status
-    # -----------------------------
     status: str
     errors: List[str]
 
-    # -----------------------------
-    # Input
-    # -----------------------------
+    content_uri: str
+    content_hash: str
+
     raw_text: str
 
-    # -----------------------------
-    # Chunking
-    # -----------------------------
-    chunk_descriptors: list
+    document_type: str
+    confidence: float
 
-    # -----------------------------
-    # Embedding
-    # -----------------------------
-    embedding_descriptors: list
+    chunk_descriptors: List[dict]
+    embedding_descriptors: List[dict]
+    retrieval_results: List[dict]
 
-    # -----------------------------
-    # Retrieval
-    # -----------------------------
-    retrieval_query: dict
-    retrieval_results: list
-
-    # -----------------------------
-    # Answer
-    # -----------------------------
-    answer_result: dict
-
-    # -----------------------------
-    # Lineage (tamper detection)
-    # -----------------------------
-    state_hash: str
+    extracted_fields: Dict[str, Any] 
+    final_fields: Dict[str, Any]  # ✅ ADD THIS
     parent_state_hash: Optional[str]
+    state_hash: str
+    

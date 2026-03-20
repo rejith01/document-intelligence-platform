@@ -7,17 +7,10 @@ from app.domain.errors import InvalidWorkflowRunTransition
 
 
 class WorkflowRunRepository(BaseRepository):
-    """
-    Repository responsible for enforcing WorkflowRun truth and invariants.
-    """
-
-    # ----------------------------
-    # Existing methods (unchanged)
-    # ----------------------------
 
     async def create(self, run: WorkflowRun) -> WorkflowRun:
         self.session.add(run)
-        await self.session.commit()
+        await self.session.flush()
         await self.session.refresh(run)
         return run
 
@@ -32,15 +25,7 @@ class WorkflowRunRepository(BaseRepository):
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
 
-    # ---------------------------------
-    # Day 8 additions (authoritative)
-    # ---------------------------------
-
     async def _get_run(self, run_id: uuid.UUID) -> WorkflowRun:
-        """
-        Internal helper.
-        Single source of truth for loading a WorkflowRun.
-        """
         result = await self.session.execute(
             select(WorkflowRun).where(WorkflowRun.id == run_id)
         )
@@ -52,9 +37,6 @@ class WorkflowRunRepository(BaseRepository):
         return run
 
     async def mark_running(self, run_id: uuid.UUID) -> None:
-        """
-        Transition: PENDING → RUNNING
-        """
         run = await self._get_run(run_id)
 
         if run.status != WorkflowRunStatus.PENDING:
@@ -66,9 +48,6 @@ class WorkflowRunRepository(BaseRepository):
         await self.session.flush()
 
     async def mark_completed(self, run_id: uuid.UUID) -> None:
-        """
-        Transition: RUNNING → COMPLETED
-        """
         run = await self._get_run(run_id)
 
         if run.status != WorkflowRunStatus.RUNNING:
@@ -79,10 +58,8 @@ class WorkflowRunRepository(BaseRepository):
         run.status = WorkflowRunStatus.COMPLETED
         await self.session.flush()
 
-    async def mark_failed(self, run_id: uuid.UUID, reason: str) -> None:
-        """
-        Transition: RUNNING → FAILED
-        """
+    async def mark_failed(self, run_id: uuid.UUID, reason: str) -> WorkflowRun:
+
         run = await self._get_run(run_id)
 
         if run.status != WorkflowRunStatus.RUNNING:
@@ -91,5 +68,8 @@ class WorkflowRunRepository(BaseRepository):
             )
 
         run.status = WorkflowRunStatus.FAILED
-        # failure reason is recorded via AuditLog / WorkflowState for now
+        run.error_message = reason
+
         await self.session.flush()
+
+        return run

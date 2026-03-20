@@ -1,59 +1,53 @@
-from sqlalchemy.ext.asyncio import create_async_engine
-from sqlalchemy import pool
-from app.core.config import settings
-from app.db.base import Base
-from app.models import document  # noqa
-from app.models import document_version 
 from logging.config import fileConfig
-from app.models import workflow_step  # noqa
-from app.models import user
-from sqlalchemy import engine_from_config
-from sqlalchemy import pool
-from app.models import workflow_run
+import asyncio
+
 from alembic import context
-from app.models import audit_log 
+from sqlalchemy import pool
+from sqlalchemy.ext.asyncio import create_async_engine
 
-def get_url():
-    return settings.database_url
+from app.db.base import Base
 
-# this is the Alembic Config object, which provides
-# access to the values within the .ini file in use.
+# 🔑 import all models so metadata is registered
+from app.models import (  # noqa
+    document,
+    document_version,
+    workflow_run,
+    workflow_step,
+    audit_log,
+    user,
+)
+
+# Alembic Config object
 config = context.config
 
-# Interpret the config file for Python logging.
-# This line sets up loggers basically.
+# Logging
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# add your model's MetaData object here
-# for 'autogenerate' support
-# from myapp import mymodel
-# target_metadata = mymodel.Base.metadata
+# Metadata for autogenerate
 target_metadata = Base.metadata
 
-# other values from the config, defined by the needs of env.py,
-# can be acquired:
-# my_important_option = config.get_main_option("my_important_option")
-# ... etc.
 
+# ✅ CRITICAL — get URL from Alembic runtime config
+def get_url() -> str:
+    url = config.get_main_option("sqlalchemy.url")
+
+    if not url:
+        raise RuntimeError("Database URL is not set in Alembic config")
+
+    return url
+
+
+# ---------------- OFFLINE ----------------
 
 def run_migrations_offline() -> None:
-    """Run migrations in 'offline' mode.
+    url = get_url()
 
-    This configures the context with just a URL
-    and not an Engine, though an Engine is acceptable
-    here as well.  By skipping the Engine creation
-    we don't even need a DBAPI to be available.
-
-    Calls to context.execute() here emit the given string to the
-    script output.
-
-    """
-    url = config.get_main_option("sqlalchemy.url")
     context.configure(
         url=url,
         target_metadata=target_metadata,
         literal_binds=True,
+        compare_type=True,
         dialect_opts={"paramstyle": "named"},
     )
 
@@ -61,14 +55,12 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
-import asyncio
-from sqlalchemy.ext.asyncio import create_async_engine
-from sqlalchemy import pool
+# ---------------- ONLINE ----------------
 
-def run_migrations_online():
+def run_migrations_online() -> None:
     async def do_run_migrations():
         connectable = create_async_engine(
-            get_url(),
+            get_url(),   # ✅ USE RUNTIME URL
             poolclass=pool.NullPool,
         )
 
@@ -81,17 +73,14 @@ def run_migrations_online():
                 )
             )
 
-            def run_migrations(connection):
-                context.run_migrations()
-
-            await connection.run_sync(run_migrations)
+            await connection.run_sync(lambda conn: context.run_migrations())
 
         await connectable.dispose()
 
     asyncio.run(do_run_migrations())
 
 
-
+# ---------------- ENTRYPOINT ----------------
 
 if context.is_offline_mode():
     run_migrations_offline()

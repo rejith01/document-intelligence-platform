@@ -2,7 +2,7 @@ import uuid
 from enum import Enum
 
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy import ForeignKey, String
+from sqlalchemy import ForeignKey, String, Text
 from sqlalchemy import Enum as SAEnum
 
 from app.db.base import Base, TimestampMixin
@@ -37,6 +37,12 @@ class WorkflowRun(Base, TimestampMixin):
     triggered_by: Mapped[str] = mapped_column(
         String(length=64),
         nullable=False,
+    )
+
+    # ✅ ADD THIS FIELD (failure reason)
+    error_message: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
     )
 
     document_version = relationship(

@@ -7,7 +7,9 @@ from app.repositories.document import DocumentRepository
 from app.services.document_service import DocumentService
 from app.models.document_version import DocumentVersion
 from app.models.workflow_run import WorkflowRun, WorkflowRunStatus
-from app.workflows.graph import build_workflow_graph
+from app.storage.local_fs import LocalFileStorage
+from app.workflows.state_init import initialize_workflow_state
+from app.repositories.workflow_run import WorkflowRunRepository
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -31,27 +33,34 @@ async def upload_document(
 ):
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(
-        status_code=400,
-        detail="Only PDF files are supported",
-    )
+            status_code=400,
+            detail="Only PDF files are supported",
+        )
 
-    # 1. Create document identity
+    # 1. Read bytes
+    data = await file.read()
+
+    # 2. Store file
+    storage = LocalFileStorage()
+    content_uri, content_hash = storage.store_bytes(data)
+
+    # 3. Create document identity
     doc_repo = DocumentRepository(db)
     doc_service = DocumentService(doc_repo)
     document = await doc_service.create_document(file.filename)
 
-    # 2. Create version
+    # 4. Create version
     version = DocumentVersion(
         document_id=document.id,
         version_number=1,
-        content_uri=f"local://{file.filename}",
-        content_hash="stub-hash",
+        content_uri=content_uri,
+        content_hash=content_hash,
     )
     db.add(version)
     await db.commit()
     await db.refresh(version)
 
-    # 3. Create workflow run
+    # 5. Create workflow run
     run = WorkflowRun(
         document_version_id=version.id,
         status=WorkflowRunStatus.PENDING,
@@ -61,15 +70,19 @@ async def upload_document(
     await db.commit()
     await db.refresh(run)
 
-    # 4. Trigger workflow (mock)
-    graph = build_workflow_graph()
-    graph.invoke({
-        "document_id": str(document.id),
-        "document_version_id": str(version.id),
-        "workflow_run_id": str(run.id),
-        "status": "STARTED",
-        "errors": [],
-    })
+    # 6. Initialize deterministic state
+    state = initialize_workflow_state(
+        document_id=str(document.id),
+        document_version_id=str(version.id),
+        workflow_run_id=str(run.id),
+        content_uri=content_uri,
+        content_hash=content_hash,
+    )
+
+    # 7. Trigger workflow properly
+    run_repo = WorkflowRunRepository(db)
+    service = DocumentService(doc_repo, run_repo)
+    await service.run_workflow(state)
 
     return {
         "document_id": document.id,

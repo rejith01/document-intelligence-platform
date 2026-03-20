@@ -2,19 +2,28 @@ import json
 from app.models.workflow_run import WorkflowRun, WorkflowRunStatus
 from app.models.audit_log import AuditLog
 from app.repositories.audit_log import AuditLogRepository
+from uuid import UUID
+
+from app.models.workflow_run import WorkflowRun, WorkflowRunStatus
+from app.models.audit_log import AuditLog
+
+from app.repositories.workflow_run import WorkflowRunRepository
+from app.repositories.audit_log import AuditLogRepository
 
 
 class WorkflowRunService:
     def __init__(self, repo):
         self.repo = repo
 
-    async def start_run(self, document_version_id, triggered_by):
+    async def start_run(self, version_id: UUID, actor: str):
         run = WorkflowRun(
-            document_version_id=document_version_id,
+            document_version_id=version_id,
             status=WorkflowRunStatus.PENDING,
-            triggered_by=triggered_by,
+            triggered_by=actor,
         )
+
         return await self.repo.create(run)
+
 
     async def mark_failed(self, run):
         run.status = WorkflowRunStatus.FAILED

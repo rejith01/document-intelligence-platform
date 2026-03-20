@@ -7,7 +7,8 @@ def initialize_workflow_state(
     document_id: str,
     document_version_id: str,
     workflow_run_id: str,
-    raw_text: str,
+    content_uri: str,
+    content_hash: str,
 ) -> WorkflowState:
     state = cast(
         WorkflowState,
@@ -18,9 +19,11 @@ def initialize_workflow_state(
             "workflow_run_id": workflow_run_id,
             "status": "PENDING",
             "errors": [],
-            "raw_text": raw_text,
+            "content_uri": content_uri,
+            "content_hash": content_hash,
+            "raw_text": "",  # must be str for now
             "parent_state_hash": None,
-            "state_hash": "",  # placeholder
+            "state_hash": "",
         },
     )
 

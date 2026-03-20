@@ -1,45 +1,44 @@
 import asyncio
-import pytest
-from app.repositories.workflow_run import WorkflowRunRepository
-from app.repositories.workflow_step import WorkflowStepRepository
-from app.services.workflow_run_service import WorkflowRunService
+import os
 from typing import AsyncGenerator
-from app.repositories.audit_log import AuditLogRepository
-from sqlalchemy.ext.asyncio import AsyncSession
-from app.models import (  # noqa: F401
-    document,
-    document_version,
-    workflow_run,
-    workflow_step,
-    audit_log,
-    user,
-)
 
-
+import pytest
+from alembic import command
+from alembic.config import Config
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
 
-from app.db.base import Base
-from app.core.config import settings
+# 🔴 NEVER use settings.database_url for tests
+TEST_DATABASE_URL = "sqlite+aiosqlite:///./test.db"
 
 
-# Use a separate test database
-TEST_DATABASE_URL = settings.database_url
-
+# ---------------- EVENT LOOP ----------------
 
 @pytest.fixture(scope="session")
 def event_loop():
-    """
-    Create an event loop for the entire test session.
-    Required for pytest-asyncio on Python 3.12+
-    """
     loop = asyncio.new_event_loop()
     yield loop
     loop.close()
 
+
+# ---------------- APPLY MIGRATIONS ----------------
+
+@pytest.fixture(scope="session", autouse=True)
+def apply_migrations():
+    # fresh DB every run
+    if os.path.exists("test.db"):
+        os.remove("test.db")
+
+    alembic_cfg = Config("alembic.ini")
+    alembic_cfg.set_main_option("sqlalchemy.url", TEST_DATABASE_URL)
+
+    command.upgrade(alembic_cfg, "head")
+
+
+# ---------------- ENGINE ----------------
 
 @pytest.fixture(scope="session")
 async def engine():
@@ -48,60 +47,64 @@ async def engine():
         echo=False,
         future=True,
     )
-
-    # Create schema once
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
     yield engine
-
     await engine.dispose()
 
 
+# ---------------- SESSION ----------------
+
 @pytest.fixture
 async def session(engine) -> AsyncGenerator[AsyncSession, None]:
-    """
-    Provides a database session for a test.
-    Rolls back everything after the test.
-    """
     async_session = async_sessionmaker(
-        bind=engine,
-        class_=AsyncSession,
+        engine,
         expire_on_commit=False,
     )
 
     async with async_session() as session:
         yield session
         await session.rollback()
-        
+
+
+# =========================================================
+# REPOSITORY & SERVICE FIXTURES (ASYNC — REQUIRED)
+# =========================================================
+
 @pytest.fixture
-def step_repo(session):
+async def step_repo(session):
+    from app.repositories.audit_log import AuditLogRepository
+    from app.repositories.workflow_step import WorkflowStepRepository
+
     audit_repo = AuditLogRepository(session)
     return WorkflowStepRepository(session, audit_repo)
 
 
 @pytest.fixture
-def run_service(session):
+async def run_service(session):
+    from app.repositories.workflow_run import WorkflowRunRepository
+    from app.services.workflow_run_service import WorkflowRunService
+
     repo = WorkflowRunRepository(session)
     return WorkflowRunService(repo)
 
 
-# ADD THIS — do not replace existing code
-
-import pytest
-from app.models.workflow_step import WorkflowStep, WorkflowStepStatus
-from app.models.workflow_run import WorkflowRun, WorkflowRunStatus
-from app.models.document import Document
-from app.models.document_version import DocumentVersion
-
+# =========================================================
+# DOMAIN OBJECT FIXTURE
+# =========================================================
 
 @pytest.fixture
 async def step(session):
+    from app.models.document import Document
+    from app.models.document_version import DocumentVersion
+    from app.models.workflow_run import WorkflowRun, WorkflowRunStatus
+    from app.models.workflow_step import WorkflowStep, WorkflowStepStatus
+
+    # 1️⃣ Document
     document = Document(name="Step Test Doc")
     session.add(document)
     await session.commit()
     await session.refresh(document)
 
+    # 2️⃣ Version
     version = DocumentVersion(
         document_id=document.id,
         version_number=1,
@@ -112,6 +115,7 @@ async def step(session):
     await session.commit()
     await session.refresh(version)
 
+    # 3️⃣ Run
     run = WorkflowRun(
         document_version_id=version.id,
         status=WorkflowRunStatus.RUNNING,
@@ -121,6 +125,7 @@ async def step(session):
     await session.commit()
     await session.refresh(run)
 
+    # 4️⃣ Step
     step = WorkflowStep(
         workflow_run_id=run.id,
         step_name="OCR",

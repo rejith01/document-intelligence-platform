@@ -1,48 +1,53 @@
+from pathlib import Path
+import re
+from typing import cast
+
+from PyPDF2 import PdfReader
+
 from app.workflows.state import WorkflowState
+from app.storage.local_fs import LocalFileStorage
+
+
+def _resolve_localfs_uri(uri: str) -> Path:
+    if not uri.startswith("localfs://"):
+        raise RuntimeError(f"Unsupported URI scheme: {uri}")
+
+    storage = LocalFileStorage()
+    return storage.resolve_uri(uri)
+
+
+def _normalize_text(text: str) -> str:
+    text = text.strip()
+    text = re.sub(r"\s+", " ", text)
+    return text
 
 
 def extract_node(state: WorkflowState) -> WorkflowState:
-    """
-    Deterministic extraction stub.
+    content_uri = state.get("content_uri")
+    if not content_uri:
+        raise RuntimeError("Missing content_uri in state")
 
-    Rules:
-    - Requires prior classification
-    - Unknown documents are fatal
-    - Partial extraction is allowed
-    """
+    path = _resolve_localfs_uri(content_uri)
 
-    doc_type = state.get("document_type")
+    if not path.exists():
+        raise RuntimeError(f"File not found for URI: {content_uri}")
 
-    # 🔒 Guard: classification must exist
-    if doc_type is None:
-        raise RuntimeError("Extraction requires prior classification")
+    try:
+        reader = PdfReader(str(path))
+        pages_text = []
+        for page in reader.pages:
+            text = page.extract_text()
+            if text:
+                pages_text.append(text)
 
-    if doc_type == "unknown":
-        raise RuntimeError("Cannot extract fields from unknown document type")
+        raw_text = "\n".join(pages_text)
 
-    extracted: dict = {}
+    except Exception as exc:
+        raise RuntimeError(f"PDF extraction failed: {exc}") from exc
 
-    # 🔒 Normalize confidence to float
-    raw_confidence = state.get("confidence")
-    confidence: float = raw_confidence if raw_confidence is not None else 0.5
-
-    if doc_type == "invoice":
-        # Partial extraction allowed
-        extracted["invoice_number"] = "INV-001"
-
-        # Simulate missing amount (recoverable)
-        # amount intentionally omitted
-        confidence = min(confidence, 0.7)
-
-    elif doc_type == "receipt":
-        extracted = {
-            "merchant": "ACME Corp",
-            "amount": 45.67,
-            "currency": "USD",
-        }
+    normalized = _normalize_text(raw_text)
 
     return {
         **state,
-        "extracted_fields": extracted,
-        "confidence": confidence,
+        "raw_text": normalized,
     }
