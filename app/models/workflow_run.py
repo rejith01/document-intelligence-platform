@@ -2,7 +2,7 @@ import uuid
 from enum import Enum
 
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy import ForeignKey, String, Text
+from sqlalchemy import ForeignKey, String, Text, DateTime
 from sqlalchemy import Enum as SAEnum
 
 from app.db.base import Base, TimestampMixin
@@ -39,11 +39,25 @@ class WorkflowRun(Base, TimestampMixin):
         nullable=False,
     )
 
-    # ✅ ADD THIS FIELD (failure reason)
+    # failure reason
     error_message: Mapped[str | None] = mapped_column(
         Text,
         nullable=True,
     )
+
+    # ---------- NEW OBSERVABILITY FIELDS ----------
+
+    started_at: Mapped[DateTime | None] = mapped_column(
+        DateTime,
+        nullable=True,
+    )
+
+    completed_at: Mapped[DateTime | None] = mapped_column(
+        DateTime,
+        nullable=True,
+    )
+
+    # ------------------------------------------------
 
     document_version = relationship(
         "DocumentVersion",

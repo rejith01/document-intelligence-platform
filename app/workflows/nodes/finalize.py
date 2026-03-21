@@ -1,5 +1,7 @@
 from app.workflows.state import WorkflowState
-from app.repositories.document_fact_repository import DocumentFactRepository
+from app.repositories.document_fact import DocumentFactRepository
+from app.models.document_fact import DocumentFact
+
 import asyncio
 
 
@@ -24,16 +26,18 @@ def finalize_node(state: WorkflowState, session=None) -> WorkflowState:
 
     # ✅ Persist only if session is provided (workflow runtime)
     if session is not None:
+
         repo = DocumentFactRepository(session)
 
-        # run async create from sync node safely
+        fact = DocumentFact(
+            document_id=state["document_id"],
+            document_version_id=state["document_version_id"],
+            workflow_run_id=state["workflow_run_id"],
+            facts=dict(extracted),
+        )
+
         asyncio.get_event_loop().run_until_complete(
-            repo.create(
-                document_id=state["document_id"],
-                document_version_id=state["document_version_id"],
-                workflow_run_id=state["workflow_run_id"],
-                facts=dict(extracted),
-            )
+            repo.create(fact)
         )
 
     return {

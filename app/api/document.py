@@ -1,7 +1,8 @@
 import uuid
-from fastapi import APIRouter, Depends, UploadFile, File, HTTPException
+from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.security.api_key import require_api_key
 from app.db.dependencies import get_db
 from app.repositories.document import DocumentRepository
 from app.services.document_service import DocumentService
@@ -10,6 +11,9 @@ from app.models.workflow_run import WorkflowRun, WorkflowRunStatus
 from app.storage.local_fs import LocalFileStorage
 from app.workflows.state_init import initialize_workflow_state
 from app.repositories.workflow_run import WorkflowRunRepository
+from app.repositories.audit_log import AuditLogRepository
+from app.services.workflow_execution_service import WorkflowExecutionService
+
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -19,6 +23,7 @@ router = APIRouter(prefix="/documents", tags=["documents"])
 async def get_document(
     document_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
+    _: str = Depends(require_api_key),  # ✅ enforce API key
 ):
     repo = DocumentRepository(db)
     service = DocumentService(repo)
@@ -28,8 +33,10 @@ async def get_document(
 # ---------- INGEST ----------
 @router.post("/upload")
 async def upload_document(
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
+    _: str = Depends(require_api_key),  # ✅ enforce API key
 ):
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(
@@ -37,40 +44,42 @@ async def upload_document(
             detail="Only PDF files are supported",
         )
 
-    # 1. Read bytes
+    # 1️⃣ Read file bytes
     data = await file.read()
 
-    # 2. Store file
+    # 2️⃣ Store file
     storage = LocalFileStorage()
     content_uri, content_hash = storage.store_bytes(data)
 
-    # 3. Create document identity
+    # 3️⃣ Create document identity
     doc_repo = DocumentRepository(db)
     doc_service = DocumentService(doc_repo)
     document = await doc_service.create_document(file.filename)
 
-    # 4. Create version
+    # 4️⃣ Create document version
     version = DocumentVersion(
         document_id=document.id,
         version_number=1,
         content_uri=content_uri,
         content_hash=content_hash,
     )
+
     db.add(version)
     await db.commit()
     await db.refresh(version)
 
-    # 5. Create workflow run
+    # 5️⃣ Create workflow run
     run = WorkflowRun(
         document_version_id=version.id,
         status=WorkflowRunStatus.PENDING,
         triggered_by="system",
     )
+
     db.add(run)
     await db.commit()
     await db.refresh(run)
 
-    # 6. Initialize deterministic state
+    # 6️⃣ Initialize deterministic workflow state
     state = initialize_workflow_state(
         document_id=str(document.id),
         document_version_id=str(version.id),
@@ -79,11 +88,18 @@ async def upload_document(
         content_hash=content_hash,
     )
 
-    # 7. Trigger workflow properly
+    # 7️⃣ Trigger workflow in background
     run_repo = WorkflowRunRepository(db)
-    service = DocumentService(doc_repo, run_repo)
-    await service.run_workflow(state)
+    audit_repo = AuditLogRepository(db)
 
+    execution_service = WorkflowExecutionService(run_repo, audit_repo)
+
+    background_tasks.add_task(
+        execution_service.execute,
+        state,
+    )
+
+    # 8️⃣ Return immediately
     return {
         "document_id": document.id,
         "document_version_id": version.id,
