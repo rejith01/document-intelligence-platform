@@ -1,97 +1,246 @@
-## Project Status — v0.3 (Foundation + Intelligence Contracts Frozen)
 
-This repository represents the completed foundation and deterministic
-intelligence scaffolding of an enterprise-grade Document Intelligence Platform.
+# Document Intelligence Platform
 
-Core domain models, ingestion flow, workflow orchestration, intelligence
-contracts, and failure semantics are implemented and **frozen**.
+A production-grade **AI Document Intelligence Platform** that ingests documents, runs deterministic AI workflows, extracts structured information, and stores immutable facts with full auditability.
 
-No machine learning, LLMs, vector databases, async workers, or optimizations
-are included at this stage by design.
+This project demonstrates backend architecture used in **AI data pipelines, workflow orchestration systems, and document processing platforms**.
 
 ---
 
-## Core Architectural Guarantees (Non-Negotiable)
+# Architecture Overview
 
-- Document identity is immutable and never deleted
-- Document versions are append-only
-- Workflow runs represent single execution attempts
-- Workflow steps are atomic and strictly ordered
-- No silent updates or history rewriting
-- Audit logs are append-only and immutable
-- Business logic does not live in API routes
-- All invariants are enforced in repositories
+The platform processes documents through a deterministic workflow pipeline.
 
----
-
-## Workflow Execution Model
-
-The system uses an explicit orchestration model where workflow execution
-state is separated from authoritative domain truth.
-
-- WorkflowState is an in-memory, ephemeral execution contract
-- It carries derived intelligence outputs only
-- It is never persisted and never treated as a source of truth
-
-Authoritative truth is enforced exclusively via domain repositories:
-- Document
-- DocumentVersion
-- WorkflowRun
-- WorkflowStep
-- AuditLog
+Client
+↓
+FastAPI API
+↓
+Authentication (API Key)
+↓
+Document Upload
+↓
+Workflow Execution Service
+↓
+LangGraph Workflow Engine
+↓
+Extraction Pipeline
+↓
+Structured Data Persistence
 
 ---
 
-## Workflow Orchestration
+# Core Workflow
 
-The system uses **LangGraph** to model document workflows.
+ingest
+↓
+classify
+↓
+extract
+↓
+chunk
+↓
+embed
+↓
+retrieve
+↓
+answer
+↓
+finalize
 
-At the current stage:
-- The workflow graph is deterministic
-- Nodes are pure functions
-- No AI or external side effects
-- No branching or retries
-- Failures propagate explicitly to domain truth
-- Execution is synchronous and service-controlled
-
-This validates orchestration correctness and failure behavior before scaling.
-
----
-
-## Intelligence Layer (Pre-LLM)
-
-Before introducing machine learning or LLMs, the system implements
-deterministic intelligence stubs.
-
-These stubs:
-- Simulate real-world classification and extraction behavior
-- Are deterministic and testable
-- May fail explicitly
-- Do not perform database writes
-- Do not mutate workflow or domain truth
-
-This approach validates contracts, orchestration correctness, and failure
-semantics before introducing stochastic components.
+Each step operates on an immutable workflow state.
 
 ---
 
-## Workflow State Contract (Frozen)
+# Key Features
 
-The workflow state is defined centrally and treated as a strict execution
-contract:
+## Deterministic AI Workflows
+- Built using **LangGraph**
+- Immutable state transitions
+- Fully replayable execution
 
-```python
-class WorkflowState(TypedDict):
-    # Identity references (read-only)
-    document_id: str
-    document_version_id: str
-    workflow_run_id: str
+## Background Workflow Execution
+Upload → API returns immediately → workflow runs in background.
 
-    # Orchestration metadata
-    status: str
-    errors: List[str]
+## Immutable Document Facts
+Extracted information is stored in an **append-only data model**.
 
-    # Derived intelligence outputs (non-truth)
-    document_type: Optional[str]
-    extracted_fields: Dict[str, Any]
-    confidence: Optional[float]
+Table:
+DocumentFacts
+
+Facts cannot be modified or deleted.
+
+## Full Audit Trail
+Every workflow event is recorded.
+
+Examples:
+WORKFLOW_STARTED
+WORKFLOW_COMPLETED
+WORKFLOW_FAILED
+
+Stored in the `audit_logs` table.
+
+## Failure Semantics
+Workflow failures are explicitly tracked with:
+
+status = FAILED  
+error_message
+
+## Observability
+Each workflow run records:
+created_at  
+started_at  
+completed_at  
+duration
+
+## Authentication
+API endpoints are protected using **API key authentication**.
+
+Header required:
+
+X-API-Key: dev-secret-key
+
+---
+
+# Tech Stack
+
+Backend
+- FastAPI
+- Python
+- SQLAlchemy (Async)
+- Alembic
+- LangGraph
+
+Storage
+- SQLite (development)
+- Local filesystem storage
+
+Testing
+- pytest
+- 101 automated tests
+
+Infrastructure
+- Docker
+- Docker Compose
+
+---
+
+# Project Structure
+
+app
+ ├── api
+ │   └── document.py
+ │
+ ├── models
+ │   ├── document.py
+ │   ├── document_version.py
+ │   ├── workflow_run.py
+ │   ├── workflow_step.py
+ │   ├── document_fact.py
+ │   └── audit_log.py
+ │
+ ├── repositories
+ │   ├── document_repository.py
+ │   ├── workflow_run_repository.py
+ │   ├── audit_log_repository.py
+ │   └── workflow_event_repository.py
+ │
+ ├── services
+ │   ├── document_service.py
+ │   ├── workflow_execution_service.py
+ │   └── workflow_failure_service.py
+ │
+ ├── workflows
+ │   ├── graph.py
+ │   ├── state.py
+ │   └── nodes
+ │
+ ├── storage
+ │   └── local_fs.py
+ │
+ └── security
+     └── api_key.py
+
+---
+
+# Running the Platform
+
+Start API:
+
+uvicorn app.main:app --reload
+
+API docs:
+http://127.0.0.1:8000/docs
+
+---
+
+# Upload Document
+
+Endpoint:
+
+POST /documents/upload
+
+Header:
+
+X-API-Key: dev-secret-key
+
+Example response:
+
+{
+  "document_id": "...",
+  "document_version_id": "...",
+  "workflow_run_id": "..."
+}
+
+---
+
+# Running Tests
+
+pytest -v
+
+Current status:
+
+101 tests passing
+
+---
+
+# Docker Deployment
+
+Build:
+
+docker compose build
+
+Run:
+
+docker compose up
+
+API:
+
+http://localhost:8000
+
+---
+
+# Design Principles
+
+The system enforces strict architectural invariants:
+
+- No deletion of truth-bearing entities
+- No silent mutation of history
+- Append-only audit logs
+- Deterministic workflow execution
+- Explicit state transitions
+
+---
+
+# Future Improvements
+
+- Human-in-the-loop validation
+- Vector database integration
+- Cloud object storage
+- Workflow monitoring dashboard
+- Frontend document viewer
+
+---
+
+# License
+
+MIT License
