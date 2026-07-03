@@ -22,6 +22,7 @@ def initialize_workflow_state(
             "content_uri": content_uri,
             "content_hash": content_hash,
             "raw_text": "",  # must be str for now
+            "retrieval_query": {},
             "parent_state_hash": None,
             "state_hash": "",
         },

@@ -23,6 +23,8 @@ class WorkflowState(TypedDict):
     chunk_descriptors: List[dict]
     embedding_descriptors: List[dict]
     retrieval_results: List[dict]
+    retrieval_query: Dict[str, Any]
+    answer_result: Dict[str, Any]
 
     extracted_fields: Dict[str, Any] 
     final_fields: Dict[str, Any]  # ✅ ADD THIS

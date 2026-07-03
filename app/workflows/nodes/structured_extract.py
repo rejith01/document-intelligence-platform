@@ -23,10 +23,18 @@ def structured_extract_node(state: WorkflowState) -> WorkflowState:
     # INVOICE
     # -----------------------
     if doc_type == "invoice":
-        # invoice number
-        m = re.search(r"invoice\s*#?\s*([a-z0-9\-]+)", text)
+        # invoice number: look for 'invoice' followed by optional separators and then a alphanumeric ID
+        # excluding common filler words like 'is', 'number', 'no'
+        m = re.search(r"invoice(?:\s*(?:is|number|no|#|not))?\s*[:\-#]?\s*([a-z0-9\-]+)", text)
         if m:
-            extracted["invoice_number"] = m.group(1)
+            val = m.group(1).strip()
+            if val not in ["is", "number", "no", "not", "found", "to"]:
+                extracted["invoice_number"] = val
+            else:
+                # If it matched a filler, try searching again after it
+                m2 = re.search(r"invoice(?:\s*(?:is|number|no|#|not))?\s*[:\-#]?\s*(?:is|number|no|not|found)?\s*([a-z0-9\-]+)", text)
+                if m2:
+                    extracted["invoice_number"] = m2.group(1).strip()
 
         # total amount
         m = re.search(r"(\d+\.\d{2})", text)

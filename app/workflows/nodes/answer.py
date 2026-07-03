@@ -2,22 +2,19 @@ from typing import cast
 from copy import deepcopy
 
 from app.workflows.hash import compute_state_hash
+from app.workflows.state import WorkflowState
 from app.workflows.types import (
-    RetrievedWorkflowState,
-    AnsweredWorkflowState,
     AnswerProvenance,
     RetrievalProvenance,
 )
 
 
-def answer_node(state: RetrievedWorkflowState) -> AnsweredWorkflowState:
-    if "retrieval_results" not in state:
-        raise RuntimeError("retrieval_results missing")
+def answer_node(state: WorkflowState) -> WorkflowState:
+    if "retrieval_results" not in state or not state["retrieval_results"]:
+        # If no retrieval happened, beautifully bypass
+        return {**state, "answer_result": {}}
 
     results = state["retrieval_results"]
-
-    if not isinstance(results, list) or len(results) == 0:
-        raise RuntimeError("retrieval_results must be non-empty")
 
     # ✅ STRICT validation
     for r in results:
@@ -78,4 +75,4 @@ def answer_node(state: RetrievedWorkflowState) -> AnsweredWorkflowState:
         new_state["parent_state_hash"] = parent_hash
         new_state["state_hash"] = compute_state_hash(new_state)
 
-    return cast(AnsweredWorkflowState, new_state)
+    return cast(WorkflowState, new_state)

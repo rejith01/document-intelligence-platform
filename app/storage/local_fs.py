@@ -27,6 +27,10 @@ class LocalFileStorage:
         if base_path is None:
             base_path = os.getenv("BLOB_STORAGE_PATH")
 
+        if base_path is None:
+            from app.core.config import settings
+            base_path = settings.blob_storage_path
+
         if not base_path:
             raise RuntimeError("BLOB_STORAGE_PATH is not configured")
 

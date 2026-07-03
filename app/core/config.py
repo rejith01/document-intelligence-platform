@@ -11,6 +11,14 @@ class Settings(BaseSettings):
         default="sqlite+aiosqlite:///./dev.db",
     )
 
+    blob_storage_path: str = Field(
+        default="./local_blobs",
+    )
+
+    openai_api_key: str | None = Field(
+        default=None,
+    )
+
     class Config:
         env_file = ".env"
         case_sensitive = False

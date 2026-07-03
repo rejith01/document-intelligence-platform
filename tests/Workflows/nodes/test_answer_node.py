@@ -88,18 +88,16 @@ def test_answer_node_is_deterministic():
 # Failure path tests
 # -----------------------------
 
-def test_missing_retrieval_results_fails():
+def test_missing_retrieval_results_graceful_bypass():
     state = {}
+    result = answer_node(state)  # type: ignore[arg-type]
+    assert result["answer_result"] == {}
 
-    with pytest.raises(RuntimeError, match="retrieval_results"):
-        answer_node(state)  # type: ignore[arg-type]
 
-
-def test_empty_retrieval_results_fails():
+def test_empty_retrieval_results_graceful_bypass():
     state = make_state([])
-
-    with pytest.raises(RuntimeError, match="non-empty"):
-        answer_node(cast(RetrievedWorkflowState, state))
+    result = answer_node(cast(RetrievedWorkflowState, state))
+    assert result["answer_result"] == {}
 
 
 def test_missing_content_fails():

@@ -1,11 +1,9 @@
+from langchain_core.runnables import RunnableConfig
 from app.workflows.state import WorkflowState
 from app.repositories.document_fact import DocumentFactRepository
-from app.models.document_fact import DocumentFact
-
-import asyncio
 
 
-def finalize_node(state: WorkflowState, session=None) -> WorkflowState:
+async def finalize_node(state: WorkflowState, config: RunnableConfig) -> WorkflowState:
     """
     Finalize workflow after validation.
 
@@ -24,9 +22,10 @@ def finalize_node(state: WorkflowState, session=None) -> WorkflowState:
     if extracted is None:
         raise RuntimeError("Finalize requires extracted_fields")
 
-    # ✅ Persist only if session is provided (workflow runtime)
+    # ✅ Persist only if session is provided in config (workflow runtime)
+    session = config.get("configurable", {}).get("session")
     if session is not None:
-
+        from app.models.document_fact import DocumentFact
         repo = DocumentFactRepository(session)
 
         fact = DocumentFact(
@@ -36,9 +35,7 @@ def finalize_node(state: WorkflowState, session=None) -> WorkflowState:
             facts=dict(extracted),
         )
 
-        asyncio.get_event_loop().run_until_complete(
-            repo.create(fact)
-        )
+        await repo.create(fact)
 
     return {
         **state,

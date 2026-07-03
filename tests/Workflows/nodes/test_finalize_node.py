@@ -22,38 +22,38 @@ def _base_state(doc_type: str, extracted: dict) -> WorkflowState:
     return cast(WorkflowState, state)
 
 
-def test_finalize_sets_final_fields_and_status():
+async def test_finalize_sets_final_fields_and_status():
     state = _base_state("invoice", {
         "invoice_number": "inv-1",
         "total_amount": 12.5,
     })
 
-    new_state = finalize_node(state)
+    new_state = await finalize_node(state, {})
 
     assert new_state["final_fields"]["invoice_number"] == "inv-1"
     assert new_state["final_fields"]["total_amount"] == 12.5
     assert new_state["status"] == "COMPLETED"
 
 
-def test_finalize_missing_document_type_fails():
+async def test_finalize_missing_document_type_fails():
     state = _base_state("invoice", {"a": 1})
     state = cast(dict, state)
     del state["document_type"]
 
     try:
-        finalize_node(cast(WorkflowState, state))
+        await finalize_node(cast(WorkflowState, state), {})
         assert False
     except RuntimeError as exc:
         assert "document_type" in str(exc)
 
 
-def test_finalize_missing_extracted_fields_fails():
+async def test_finalize_missing_extracted_fields_fails():
     state = _base_state("invoice", {"a": 1})
     state = cast(dict, state)
     del state["extracted_fields"]
 
     try:
-        finalize_node(cast(WorkflowState, state))
+        await finalize_node(cast(WorkflowState, state), {})
         assert False
     except RuntimeError as exc:
         assert "extracted_fields" in str(exc)

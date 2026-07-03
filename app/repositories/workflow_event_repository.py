@@ -1,38 +1,27 @@
-import uuid
-import json
-
+from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.audit_log import AuditLog
+from app.repositories.audit_log import AuditLogRepository
 
 
 class WorkflowEventRepository:
 
-    def __init__(self, session):
+    def __init__(self, session: AsyncSession):
         self.session = session
+        self.audit_repo = AuditLogRepository(session)
 
     async def record_event(
         self,
-        actor: str | None,
-        action: str,
-        entity_type: str,
-        entity_id: str,
+        run_id: str,
+        event: str,
         metadata: dict | None = None,
     ):
 
-        event = AuditLog(
-            id=str(uuid.uuid4()),
-            actor=actor,
-            action=action,
-            entity_type=entity_type,
-            entity_id=entity_id,
-
-            # FIX: convert dict → JSON string
-            event_metadata=json.dumps(metadata or {}),
-
-            prev_hash=None,
-            payload_hash=None,
-            chain_hash=None,
+        log = AuditLog(
+            actor="system",
+            action=event,
+            entity_type="workflow_run",
+            entity_id=str(run_id),
+            event_metadata=metadata or {},
         )
 
-        self.session.add(event)
-
-        await self.session.flush()
+        await self.audit_repo.record(log)

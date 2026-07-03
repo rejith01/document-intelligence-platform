@@ -1,6 +1,32 @@
+# Python
 .venv/
+venv/
 __pycache__/
 *.pyc
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Env
 .env
-# Local development database
-dev.db
+.env.*
+!.env.example
+
+# Node / frontend
+node_modules/
+.next/
+dist/
+build/
+
+# Local runtime / storage
+*.db
+local_blobs/
+
+# OS / IDE
+.DS_Store
+.vscode/
+.idea/
+
+# Logs
+*.log

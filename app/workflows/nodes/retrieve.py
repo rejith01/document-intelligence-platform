@@ -1,8 +1,7 @@
-from typing import List
+from typing import List, Any, Dict
 
+from app.workflows.state import WorkflowState
 from app.workflows.types import (
-    EmbeddedWorkflowState,
-    RetrievedWorkflowState,
     RetrievedChunk,
     RetrievalQuery,
 )
@@ -16,7 +15,7 @@ def _dot_product(a: List[float], b: List[float]) -> float:
     return sum(x * y for x, y in zip(a, b))
 
 
-def retrieve_node(state: EmbeddedWorkflowState) -> RetrievedWorkflowState:
+def retrieve_node(state: WorkflowState) -> WorkflowState:
     """
     Pure retrieval node.
 
@@ -41,8 +40,9 @@ def retrieve_node(state: EmbeddedWorkflowState) -> RetrievedWorkflowState:
     # -----------------------------
     # Validate retrieval query
     # -----------------------------
-    if "retrieval_query" not in state:
-        raise RuntimeError("retrieve_node requires retrieval_query in state")
+    if "retrieval_query" not in state or not state["retrieval_query"]:
+        # If no query is provided (e.g. initial upload pipeline), gracefully bypass retrieval
+        return {**state, "retrieval_results": []}
 
     query: RetrievalQuery = state["retrieval_query"]
 

@@ -1,12 +1,7 @@
 import uuid
-
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy import String
-from sqlalchemy import Enum as SAEnum
-
 from app.db.base import Base, TimestampMixin
-from app.models.role import Role
-
 
 class User(Base, TimestampMixin):
     __tablename__ = "users"
@@ -16,13 +11,19 @@ class User(Base, TimestampMixin):
         default=uuid.uuid4,
     )
 
-    email: Mapped[str] = mapped_column(
-        String(length=255),
+    username: Mapped[str] = mapped_column(
+        String(length=50),
         unique=True,
+        index=True,
         nullable=False,
     )
 
-    role: Mapped[Role] = mapped_column(
-        SAEnum(Role),
+    hashed_password: Mapped[str] = mapped_column(
+        String(length=255),
         nullable=False,
+    )
+
+    full_name: Mapped[str] = mapped_column(
+        String(length=100),
+        nullable=True,
     )

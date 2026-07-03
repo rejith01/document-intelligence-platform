@@ -117,13 +117,12 @@ def test_empty_embedding_descriptors_fails():
         retrieve_node(state)
 
 
-def test_missing_retrieval_query_fails():
+def test_missing_retrieval_query_graceful_bypass():
     state = {
         "embedding_descriptors": [{"chunk_id": "c1", "vector": [1.0]}]
     }
-
-    with pytest.raises(RuntimeError, match="retrieval_query"):
-        retrieve_node(state)  # type: ignore[arg-type]
+    result = retrieve_node(state)  # type: ignore[arg-type]
+    assert result["retrieval_results"] == []
 
 
 def test_missing_query_embedding_fails():
