@@ -79,3 +79,48 @@ class AuditLogRepository:
 
     async def update(self, *_):
         raise RuntimeError("Audit logs are immutable")
+
+    async def list_for_entity(
+        self,
+        *,
+        entity_type: str,
+        entity_id: str,
+        limit: int = 200,
+    ) -> list[AuditLog]:
+        result = await self.session.execute(
+            select(AuditLog)
+            .where(
+                AuditLog.entity_type == entity_type,
+                AuditLog.entity_id == entity_id,
+            )
+            .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+            .limit(limit)
+        )
+        return list(result.scalars().all())
+    
+    
+    async def list_for_document(
+    self,
+    *,
+    document_id: str,
+    workflow_run_id: str | None = None,
+    limit: int = 300,
+            ) -> list[AuditLog]:
+            filters = [
+                (AuditLog.entity_type == "document") & (AuditLog.entity_id == document_id),
+            ]
+
+            if workflow_run_id:
+                filters.append(
+                    (AuditLog.entity_type == "workflow_run") & (AuditLog.entity_id == workflow_run_id)
+                )
+
+            stmt = (
+                select(AuditLog)
+                .where(filters[0] if len(filters) == 1 else (filters[0] | filters[1]))
+                .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+                .limit(limit)
+            )
+
+            result = await self.session.execute(stmt)
+            return list(result.scalars().all())

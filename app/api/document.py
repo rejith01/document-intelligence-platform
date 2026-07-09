@@ -1,27 +1,84 @@
 import uuid
+import json
+
 from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, BackgroundTasks
+from fastapi.responses import FileResponse
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import get_current_user
 from app.models.user import User
 from app.db.dependencies import get_db
+from pydantic import BaseModel
 from app.repositories.document import DocumentRepository
+from app.repositories.document_fact import DocumentFactRepository
+from app.repositories.audit_log import AuditLogRepository
+from app.repositories.workflow_step import WorkflowStepRepository
+
 from app.services.document_service import DocumentService
+from app.services.workflow_execution_service import WorkflowExecutionService
+
 from app.models.document_version import DocumentVersion
 from app.models.workflow_run import WorkflowRun, WorkflowRunStatus
+from app.models.document_fact import DocumentFact
+from app.models.audit_log import AuditLog
+from typing import Any
 from app.storage.local_fs import LocalFileStorage
 from app.workflows.state_init import initialize_workflow_state
-from app.repositories.workflow_run import WorkflowRunRepository
-from app.repositories.audit_log import AuditLogRepository
-from app.repositories.document_fact import DocumentFactRepository
-from app.services.workflow_execution_service import WorkflowExecutionService
-from app.models.document import Document
-from app.models.document_fact import DocumentFact
-from sqlalchemy import select
-from fastapi.responses import FileResponse
-
+from app.db.session import AsyncSessionLocal
+from app.repositories.document_chunk import DocumentChunkRepository
+from app.services.retrieval_service import RetrievalService
+from app.services.document_qa_service import DocumentQAService
 
 router = APIRouter(prefix="/documents", tags=["documents"])
+
+
+class AskDocumentRequest(BaseModel):
+    question: str
+
+class DocumentCitationResponse(BaseModel):
+    chunk_id: str | None = None
+    chunk_index: int | None = None
+    score: float | None = None
+    evidence: str | None = None
+
+class AskDocumentResponse(BaseModel):
+    document_id: str
+    question: str
+    answer_text: str
+    ambiguity_note: str | None = None
+    citations: list[DocumentCitationResponse]
+    retrieval: dict[str, Any]
+
+def compute_fact_diff(old_facts: dict | None, new_facts: dict | None) -> dict:
+    """
+    Field-level diff between previous and new fact snapshots.
+
+    Output shape:
+    {
+        "field_name": {
+            "old": ...,
+            "new": ...
+        }
+    }
+    """
+    old_facts = old_facts or {}
+    new_facts = new_facts or {}
+
+    all_keys = sorted(set(old_facts.keys()) | set(new_facts.keys()))
+    diff: dict = {}
+
+    for key in all_keys:
+        old_value = old_facts.get(key)
+        new_value = new_facts.get(key)
+
+        if old_value != new_value:
+            diff[key] = {
+                "old": old_value,
+                "new": new_value,
+            }
+
+    return diff
 
 
 # ---------- READ ----------
@@ -34,32 +91,39 @@ async def list_documents(
 ):
     repo = DocumentRepository(db)
     docs = await repo.list(current_user.id, limit, offset)
-    
-    # Return documents with their latest status
+
     enriched = []
     for doc in docs:
         status = "UNKNOWN"
         run_id = None
         version_id = None
-        
+
         if doc.versions:
-            # Get latest version
             latest_v = sorted(doc.versions, key=lambda v: v.version_number, reverse=True)[0]
             version_id = latest_v.id
-            if latest_v.workflow_runs:
-                # Get latest run
-                latest_run = sorted(latest_v.workflow_runs, key=lambda r: r.created_at, reverse=True)[0]
+
+            run_stmt = (
+                select(WorkflowRun)
+                .where(WorkflowRun.document_version_id == latest_v.id)
+                .order_by(WorkflowRun.created_at.desc())
+                .limit(1)
+            )
+            run_result = await db.execute(run_stmt)
+            latest_run = run_result.scalar_one_or_none()
+
+            if latest_run is not None:
                 status = latest_run.status
                 run_id = latest_run.id
-                
+
         enriched.append({
             "id": doc.id,
             "name": doc.name,
             "created_at": doc.created_at,
             "status": status,
             "workflow_run_id": run_id,
-            "document_version_id": version_id
+            "document_version_id": version_id,
         })
+
     return enriched
 
 
@@ -70,7 +134,40 @@ async def get_document(
     current_user: User = Depends(get_current_user),
 ):
     repo = DocumentRepository(db)
-    return await repo.get(document_id, current_user.id)
+    doc = await repo.get(document_id, current_user.id)
+
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    status = "UNKNOWN"
+    run_id = None
+    version_id = None
+
+    if doc.versions:
+        latest_v = sorted(doc.versions, key=lambda v: v.version_number, reverse=True)[0]
+        version_id = latest_v.id
+
+        run_stmt = (
+            select(WorkflowRun)
+            .where(WorkflowRun.document_version_id == latest_v.id)
+            .order_by(WorkflowRun.created_at.desc())
+            .limit(1)
+        )
+        run_result = await db.execute(run_stmt)
+        latest_run = run_result.scalar_one_or_none()
+
+        if latest_run is not None:
+            status = latest_run.status
+            run_id = latest_run.id
+
+    return {
+        "id": doc.id,
+        "name": doc.name,
+        "created_at": doc.created_at,
+        "status": status,
+        "workflow_run_id": run_id,
+        "document_version_id": version_id,
+    }
 
 
 @router.get("/{document_id}/facts")
@@ -79,21 +176,166 @@ async def get_document_facts(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    # Verify ownership before returning facts
     doc_repo = DocumentRepository(db)
     doc = await doc_repo.get(document_id, current_user.id)
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
-        
-    repo = DocumentFactRepository(db)
-    # Get all facts for this document, ordered by newest first
+
     stmt = (
         select(DocumentFact)
         .where(DocumentFact.document_id == str(document_id))
-        .order_by(DocumentFact.id.desc())
+        .order_by(DocumentFact.created_at.desc(), DocumentFact.id.desc())
     )
+
     result = await db.execute(stmt)
     return result.scalars().all()
+
+@router.post("/{document_id}/ask", response_model=AskDocumentResponse)
+async def ask_document(
+    document_id: str,
+    payload: AskDocumentRequest,
+    current_user=Depends(get_current_user),
+):
+    async with AsyncSessionLocal() as session:
+        # 1) Load document and verify ownership
+        doc_repo = DocumentRepository(session)
+        document = await doc_repo.get(uuid.UUID(document_id), current_user.id)
+
+        if not document:
+            raise HTTPException(status_code=404, detail="Document not found")
+
+        # 2) Build retrieval + QA services
+        chunk_repo = DocumentChunkRepository(session)
+        retrieval_service = RetrievalService(chunk_repo=chunk_repo)
+        qa_service = DocumentQAService(retrieval_service=retrieval_service)
+
+        fact_repo = DocumentFactRepository(session)
+        latest_fact = await fact_repo.get_latest_for_document(document_id)
+
+        document_type = "unknown"
+        document_facts = None
+
+        if latest_fact:
+            document_facts = latest_fact.facts
+            document_type = latest_fact.facts.get("document_type", "unknown")
+
+        result = await qa_service.answer_question(
+            document_id=document_id,
+            question=payload.question,
+            document_type=document_type,
+            document_facts=document_facts,
+        )
+
+        return result
+    
+
+
+@router.get("/{document_id}/workflow-steps")
+async def get_document_workflow_steps(
+    document_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    doc_repo = DocumentRepository(db)
+    doc = await doc_repo.get(document_id, current_user.id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    if not doc.versions:
+        return []
+
+    latest_v = sorted(doc.versions, key=lambda v: v.version_number, reverse=True)[0]
+
+    run_stmt = (
+        select(WorkflowRun)
+        .where(WorkflowRun.document_version_id == latest_v.id)
+        .order_by(WorkflowRun.created_at.desc())
+        .limit(1)
+    )
+    run_result = await db.execute(run_stmt)
+    latest_run = run_result.scalar_one_or_none()
+
+    if latest_run is None:
+        return []
+
+    audit_repo = AuditLogRepository(db)
+    step_repo = WorkflowStepRepository(db, audit_repo)
+
+    steps = await step_repo.list_for_run(latest_run.id)
+
+    return [
+        {
+            "id": str(step.id),
+            "workflow_run_id": str(step.workflow_run_id),
+            "step_order": step.step_order,
+            "step_name": step.step_name,
+            "status": step.status.value if hasattr(step.status, "value") else str(step.status),
+            "error_message": step.error_message,
+            "created_at": step.created_at,
+            "updated_at": step.updated_at,
+        }
+        for step in steps
+    ]
+
+
+@router.get("/{document_id}/audit-logs")
+async def get_document_audit_logs(
+    document_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    doc_repo = DocumentRepository(db)
+    doc = await doc_repo.get(document_id, current_user.id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    latest_run_id = None
+
+    if doc.versions:
+        latest_v = sorted(doc.versions, key=lambda v: v.version_number, reverse=True)[0]
+
+        run_stmt = (
+            select(WorkflowRun)
+            .where(WorkflowRun.document_version_id == latest_v.id)
+            .order_by(WorkflowRun.created_at.desc())
+            .limit(1)
+        )
+        run_result = await db.execute(run_stmt)
+        latest_run = run_result.scalar_one_or_none()
+
+        if latest_run is not None:
+            latest_run_id = str(latest_run.id)
+
+    audit_repo = AuditLogRepository(db)
+    logs = await audit_repo.list_for_document(
+        document_id=str(document_id),
+        workflow_run_id=latest_run_id,
+        limit=300,
+    )
+
+    result = []
+    for log in logs:
+        metadata = log.event_metadata
+        if isinstance(metadata, str):
+            try:
+                metadata = json.loads(metadata)
+            except Exception:
+                metadata = {"raw": metadata}
+
+        result.append({
+            "id": log.id,
+            "actor": log.actor,
+            "action": log.action,
+            "entity_type": log.entity_type,
+            "entity_id": log.entity_id,
+            "event_metadata": metadata,
+            "prev_hash": log.prev_hash,
+            "payload_hash": log.payload_hash,
+            "chain_hash": log.chain_hash,
+            "created_at": log.created_at,
+        })
+
+    return result
 
 
 @router.post("/{document_id}/facts")
@@ -103,30 +345,95 @@ async def update_document_facts(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    # 1. Verify ownership
+    # 1) Verify ownership
     doc_repo = DocumentRepository(db)
     doc = await doc_repo.get(document_id, current_user.id)
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
 
-    # 2. Get latest version
+    # 2) Latest version must exist
     if not doc.versions:
         raise HTTPException(status_code=400, detail="Document has no versions")
-    
+
     latest_v = sorted(doc.versions, key=lambda v: v.version_number, reverse=True)[0]
-    
-    # 3. Create NEW fact entry (Immutability preserved)
+
+    fact_repo = DocumentFactRepository(db)
+    audit_repo = AuditLogRepository(db)
+
+    # 3) Load previous latest snapshot for diffing
+    previous_fact = await fact_repo.get_latest_for_document(str(document_id))
+    previous_facts = previous_fact.facts if previous_fact else {}
+
+    # 4) Compute field-level diff
+    diff = compute_fact_diff(previous_facts, facts_data)
+
+    # Optional: if nothing changed, reject save
+    if not diff:
+        raise HTTPException(
+            status_code=400,
+            detail="No changes detected. Manual snapshot not created."
+        )
+
+    # 5) Create immutable manual snapshot
+    latest_run_id = None
+
+    run_stmt = (
+        select(WorkflowRun)
+        .where(WorkflowRun.document_version_id == latest_v.id)
+        .order_by(WorkflowRun.created_at.desc())
+        .limit(1)
+    )
+    run_result = await db.execute(run_stmt)
+    latest_run = run_result.scalar_one_or_none()
+
+    if latest_run is not None:
+        latest_run_id = str(latest_run.id)
+
     new_fact = DocumentFact(
         document_id=str(document_id),
         document_version_id=str(latest_v.id),
-        workflow_run_id="manual_tweak", # Mark as manual correction
-        facts=facts_data
+        workflow_run_id=latest_run_id,
+        edited_by=current_user.username,
+        facts=facts_data,
     )
-    
-    db.add(new_fact)
+
+    await fact_repo.create(new_fact)
+
+    await audit_repo.record(
+        AuditLog(
+            actor=current_user.username,
+            action="MANUAL_FACT_SNAPSHOT_CREATED",
+            entity_type="document_fact",
+            entity_id=str(new_fact.id),
+            event_metadata={
+                "document_id": str(document_id),
+                "document_version_id": str(latest_v.id),
+                "previous_fact_id": str(previous_fact.id) if previous_fact else None,
+                "edited_by": current_user.username,
+                "changed_field_count": len(diff),
+            },
+        )
+    )
+
+    # 6) Record field-level diff audit log
+    await audit_repo.record(
+        AuditLog(
+            actor=current_user.username,
+            action="MANUAL_FACT_DIFF_RECORDED",
+            entity_type="document",
+            entity_id=str(document_id),
+            event_metadata={
+                "previous_fact_id": str(previous_fact.id) if previous_fact else None,
+                "new_fact_id": str(new_fact.id),
+                "edited_by": current_user.username,
+                "diff": diff,
+            },
+        )
+    )
+
     await db.commit()
     await db.refresh(new_fact)
-    
+
     return new_fact
 
 
@@ -140,18 +447,18 @@ async def download_document(
     doc = await repo.get(document_id, current_user.id)
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
-        
+
     if not doc.versions:
         raise HTTPException(status_code=404, detail="No versions found for document")
-        
+
     latest_v = sorted(doc.versions, key=lambda v: v.version_number, reverse=True)[0]
-    
+
     storage = LocalFileStorage()
     path = storage.resolve_uri(latest_v.content_uri)
-    
+
     if not path.exists():
         raise HTTPException(status_code=404, detail="File not found in storage")
-        
+
     return FileResponse(
         path,
         media_type="application/pdf",
@@ -170,14 +477,14 @@ async def download_document_version(
     doc = await repo.get(document_id, current_user.id)
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
-        
+
     version = next((v for v in doc.versions if v.version_number == version_number), None)
     if not version:
         raise HTTPException(status_code=404, detail="Version not found")
-        
+
     storage = LocalFileStorage()
     path = storage.resolve_uri(version.content_uri)
-    
+
     return FileResponse(
         path,
         media_type="application/pdf",
@@ -211,7 +518,7 @@ async def upload_document(
     doc_service = DocumentService(doc_repo)
     document = await doc_service.create_document(file.filename)
     document.owner_id = current_user.id
-    await db.commit() # Save ownership
+    await db.commit()
     await db.refresh(document)
 
     # 4️⃣ Create document version
@@ -237,7 +544,26 @@ async def upload_document(
     await db.commit()
     await db.refresh(run)
 
-    # 6️⃣ Initialize deterministic workflow state
+    # 6️⃣ Audit document upload
+    audit_repo = AuditLogRepository(db)
+    await audit_repo.record(
+        AuditLog(
+            actor=current_user.username,
+            action="DOCUMENT_UPLOADED",
+            entity_type="document",
+            entity_id=str(document.id),
+            event_metadata={
+                "document_name": document.name,
+                "document_version_id": str(version.id),
+                "workflow_run_id": str(run.id),
+                "content_hash": content_hash,
+                "uploaded_by": current_user.username,
+            },
+        )
+    )
+    await db.commit()
+
+    # 7️⃣ Initialize deterministic workflow state
     state = initialize_workflow_state(
         document_id=str(document.id),
         document_version_id=str(version.id),
@@ -246,7 +572,7 @@ async def upload_document(
         content_hash=content_hash,
     )
 
-    # 7️⃣ Trigger workflow in background
+    # 8️⃣ Trigger workflow in background
     execution_service = WorkflowExecutionService()
 
     background_tasks.add_task(
@@ -254,7 +580,7 @@ async def upload_document(
         state,
     )
 
-    # 8️⃣ Return immediately
+    # 9️⃣ Return immediately
     return {
         "document_id": document.id,
         "document_version_id": version.id,

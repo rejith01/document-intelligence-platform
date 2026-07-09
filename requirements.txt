@@ -1,0 +1,16 @@
+fastapi
+uvicorn
+sqlalchemy
+alembic
+pydantic
+pydantic-settings
+python-multipart
+passlib[bcrypt]
+python-jose[cryptography]
+email-validator
+aiosqlite
+PyPDF2
+langgraph
+langchain
+langchain-core
+langchain-community

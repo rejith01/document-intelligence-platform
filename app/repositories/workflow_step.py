@@ -33,14 +33,21 @@ class WorkflowStepRepository(BaseRepository):
 
         # ✅ Audit inside same transaction
         await self.audit_repo.record(
-            AuditLog(
-                actor="system",
-                action="workflow_step_transition",
-                entity_type="workflow_step",
-                entity_id=str(step.id),
-                event_metadata=f"{old_status} -> {new_status}",
-            )
-        )
+        AuditLog(
+        actor="system",
+        action="WORKFLOW_STEP_TRANSITION",
+        entity_type="workflow_step",
+        entity_id=str(step.id),
+        event_metadata={
+            "step_name": step.step_name,
+            "old_status": old_status.value if hasattr(old_status, "value") else str(old_status),
+            "new_status": new_status.value if hasattr(new_status, "value") else str(new_status),
+            "workflow_run_id": str(step.workflow_run_id),
+            "step_order": step.step_order,
+            "error_message": step.error_message,
+        },
+    )
+)
 
         return step
 

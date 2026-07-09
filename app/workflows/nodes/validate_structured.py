@@ -17,13 +17,24 @@ def validate_structured_node(state: WorkflowState) -> WorkflowState:
     if doc_type == "invoice":
         required = {
             "invoice_number": str,
-            "total_amount": float,
+            "total_amount": (int, float),
         }
 
     elif doc_type == "receipt":
         required = {
             "merchant": str,
-            "total_amount": float,
+            "total_amount": (int, float),
+        }
+
+    elif doc_type == "salary_slip":
+        required = {
+            "employee_name": str,
+            "net_salary": (int, float),
+        }
+
+    elif doc_type == "resume":
+        required = {
+            "candidate_name": str,
         }
 
     elif doc_type == "unknown":
@@ -40,9 +51,17 @@ def validate_structured_node(state: WorkflowState) -> WorkflowState:
             raise RuntimeError(f"Missing required field: {field}")
 
         value = extracted[field]
+        if value is None:
+            raise RuntimeError(f"Field '{field}' cannot be null")
+
         if not isinstance(value, field_type):
+            if isinstance(field_type, tuple):
+                expected = " or ".join(t.__name__ for t in field_type)
+            else:
+                expected = field_type.__name__
+
             raise RuntimeError(
-                f"Field '{field}' must be {field_type.__name__}, got {type(value).__name__}"
+                f"Field '{field}' must be {expected}, got {type(value).__name__}"
             )
 
     return {**state}

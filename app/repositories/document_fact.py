@@ -11,21 +11,27 @@ class DocumentFactRepository:
         self.session = session
         self.audit_repo = AuditLogRepository(session)
 
-    async def create(self, fact: DocumentFact) -> DocumentFact:
+    async def create(
+        self,
+        fact: DocumentFact,
+        *,
+        actor: str = "system",
+        action: str = "DOCUMENT_FACT_CREATED",
+        event_metadata: dict | None = None,
+    ) -> DocumentFact:
         """
         Append-only fact insertion with audit trail.
         """
         self.session.add(fact)
         await self.session.flush()
 
-        # ✅ Record audit log
         await self.audit_repo.record(
             AuditLog(
-                actor="system",
-                action="CREATE",
-                entity_type="DocumentFact",
+                actor=actor,
+                action=action,
+                entity_type="document_fact",
                 entity_id=str(fact.id),
-                event_metadata=None,
+                event_metadata=event_metadata,
             )
         )
 
@@ -53,8 +59,19 @@ class DocumentFactRepository:
         )
         return result.scalars().all()
 
-    # 🚫 Enforce immutability at repository level too
+    async def get_latest_for_document(self, document_id: str) -> DocumentFact | None:
+        """
+        Fetch latest fact snapshot for a document.
+        """
+        result = await self.session.execute(
+            select(DocumentFact)
+            .where(DocumentFact.document_id == document_id)
+            .order_by(DocumentFact.created_at.desc(), DocumentFact.id.desc())
+            .limit(1)
+        )
+        return result.scalar_one_or_none()
 
+    # 🚫 Enforce immutability at repository level too
     async def delete(self, *_):
         raise RuntimeError("DocumentFacts are append-only")
 

@@ -73,24 +73,75 @@ async function fetchDocuments() {
     }
 }
 
+function formatDocumentTimestamp(value) {
+    if (!value) return '-';
+
+    return new Date(value.replace(' ', 'T') + 'Z').toLocaleString('en-IN', {
+        dateStyle: 'medium',
+        timeStyle: 'short'
+    });
+}
+
+function addRunLabels(sortedDocuments) {
+    const totalPerName = {};
+    const seenPerName = {};
+
+    // Count total uploads per filename
+    for (const doc of sortedDocuments) {
+        totalPerName[doc.name] = (totalPerName[doc.name] || 0) + 1;
+    }
+
+    // Assign display label in latest-first order
+    return sortedDocuments.map(doc => {
+        const name = doc.name || 'Document';
+        seenPerName[name] = (seenPerName[name] || 0) + 1;
+
+        const totalRuns = totalPerName[name];
+        const currentPosition = seenPerName[name];
+
+        let displayName = name;
+
+        // Only show Run label if same file exists more than once
+        if (totalRuns > 1) {
+            const runNumber = totalRuns - currentPosition + 1;
+            displayName = `${name} (Run ${runNumber})`;
+        }
+
+        return {
+            ...doc,
+            display_name: displayName
+        };
+    });
+}
 // Render Document Table
 function renderDocuments() {
     if (!docList) return;
-    docList.innerHTML = documents.map(doc => `
+
+    const sortedDocuments = [...documents].sort(
+        (a, b) => new Date(b.created_at) - new Date(a.created_at)
+    );
+
+    const documentsWithRunLabels = addRunLabels(sortedDocuments);
+
+    docList.innerHTML = documentsWithRunLabels.map(doc => `
         <tr>
             <td>
                 <div class="doc-name">
                     <span class="file-icon">📄</span>
-                    ${doc.name}
+                    <a href="document.html?id=${doc.id}" style="color: inherit; text-decoration: none; font-weight: 600;">
+                        ${doc.display_name}
+                    </a>
                 </div>
             </td>
             <td>
-                <span class="status-badge status-${doc.status.toLowerCase()}">${doc.status}</span>
+                <span class="status-badge status-${(doc.status || 'unknown').toLowerCase()}">
+                    ${doc.status || 'UNKNOWN'}
+                </span>
             </td>
-            <td>${new Date(doc.created_at).toLocaleDateString()}</td>
+            <td>${formatDocumentTimestamp(doc.created_at)}</td>
             <td>
-                <button class="action-btn" onclick="viewFacts('${doc.id}')" ${doc.status !== 'completed' ? 'disabled' : ''}>
-                    View Data
+                <button class="action-btn" onclick="openDocumentDetail('${doc.id}')">
+                    Open
                 </button>
             </td>
         </tr>
@@ -103,6 +154,9 @@ function updateStats() {
     statTotal.textContent = documents.length;
     statProcessed.textContent = documents.filter(d => d.status === 'completed').length;
     statPending.textContent = documents.filter(d => d.status === 'pending' || d.status === 'running').length;
+}
+function openDocumentDetail(docId) {
+    window.location.href = `document.html?id=${docId}`;
 }
 
 // View Facts

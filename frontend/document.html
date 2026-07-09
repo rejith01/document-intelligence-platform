@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DocIntel | Document Details</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+    <script src="auth.js"></script>
+</head>
+<body class="dark-theme">
+    <script>auth.checkAuth();</script>
+
+    <div class="app-container">
+        <aside class="sidebar">
+            <div class="logo" style="cursor: pointer;" onclick="window.location.href='index.html'">
+                <div class="logo-icon"></div>
+                <h1>DocIntel</h1>
+            </div>
+        </aside>
+
+        <main class="main-content">
+            <header class="top-bar">
+                <div>
+                    <a href="index.html" class="btn btn-secondary" style="text-decoration:none;">← Back to Dashboard</a>
+                </div>
+            </header>
+
+            <section class="dashboard-overview">
+                <div class="header-section">
+                    <h2 id="doc-title">Document</h2>
+                    <p class="subtitle" id="doc-subtitle">Loading document details...</p>
+                </div>
+
+                <!-- Document Overview -->
+                <div class="card" style="margin-bottom: 24px;">
+                    <div class="card-header">
+                        <h3>Document Overview</h3>
+                    </div>
+                    <div id="document-overview" class="fact-list"></div>
+                </div>
+
+                <!-- Latest Extracted Facts -->
+                <div class="card" style="margin-bottom: 24px;">
+                    <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+                        <h3 style="margin:0;">Latest Extracted Facts</h3>
+                        <button id="edit-facts-btn" class="action-btn" style="display:none;">
+                            Edit Facts
+                        </button>
+                    </div>
+                    <div id="latest-facts" class="fact-list"></div>
+                </div>
+                <!-- Workflow Execution Steps -->
+                <div class="card" style="margin-bottom: 24px;">
+                    <div class="card-header">
+                        <h3>Workflow Execution Steps</h3>
+                    </div>
+                    <div id="workflow-steps"></div>
+                </div>
+
+                <!-- Audit Trail -->
+                <div class="card" style="margin-bottom: 24px;">
+                    <div class="card-header">
+                        <h3>Audit Trail</h3>
+                    </div>
+                    <div id="audit-trail"></div>
+                </div>
+                <!-- Fact History -->
+                <div class="card">
+                    <div class="card-header">
+                        <h3>Fact History</h3>
+                    </div>
+                    <div id="fact-history"></div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Edit Facts Modal -->
+    <div id="edit-facts-modal" class="modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.55); z-index:9999; align-items:center; justify-content:center; padding:24px;">
+        <div style="width:100%; max-width:760px; max-height:85vh; overflow:auto; background:#1f2a40; border:1px solid rgba(255,255,255,0.08); border-radius:16px; padding:24px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+                <h2 style="margin:0;">Edit Latest Facts</h2>
+            </div>
+
+            <div id="edit-facts-container"></div>
+
+            <div style="display:flex; justify-content:flex-end; gap:12px; margin-top:20px;">
+                <button id="cancel-facts-btn" class="action-btn">Cancel</button>
+                <button id="save-facts-btn" class="action-btn">Save Snapshot</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="document.js"></script>
+</body>
+</html>

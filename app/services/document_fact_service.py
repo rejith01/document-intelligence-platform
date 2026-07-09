@@ -1,6 +1,6 @@
 from app.models.document_fact import DocumentFact
 from app.repositories.document_fact import DocumentFactRepository
-
+from datetime import datetime, UTC
 
 class DocumentFactService:
 
@@ -20,10 +20,12 @@ class DocumentFactService:
         """
 
         fact = DocumentFact(
-            document_id=document_id,
-            document_version_id=document_version_id,
-            workflow_run_id=workflow_run_id,
-            facts=facts,
+            document_id=...,
+            document_version_id=...,
+            workflow_run_id=...,
+            facts=...,
+            created_at=datetime.now(UTC),
+            updated_at=datetime.now(UTC),
         )
 
         return await self.fact_repo.create(fact)
