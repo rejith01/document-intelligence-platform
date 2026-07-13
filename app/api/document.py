@@ -1,34 +1,33 @@
-import uuid
 import json
-
-from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, BackgroundTasks
+import uuid
+from typing import Any
+from app.models.user import User
+from app.services.deterministic_answer_service import DeterministicAnswerService
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-
 from app.core.security import get_current_user
-from app.models.user import User
 from app.db.dependencies import get_db
-from pydantic import BaseModel
-from app.repositories.document import DocumentRepository
-from app.repositories.document_fact import DocumentFactRepository
-from app.repositories.audit_log import AuditLogRepository
-from app.repositories.workflow_step import WorkflowStepRepository
-
-from app.services.document_service import DocumentService
-from app.services.workflow_execution_service import WorkflowExecutionService
-
-from app.models.document_version import DocumentVersion
-from app.models.workflow_run import WorkflowRun, WorkflowRunStatus
-from app.models.document_fact import DocumentFact
+from app.db.session import AsyncSessionLocal
 from app.models.audit_log import AuditLog
-from typing import Any
+from app.models.document_fact import DocumentFact
+from app.models.document_version import DocumentVersion
+from app.models.user import User
+from app.models.workflow_run import WorkflowRun, WorkflowRunStatus
+from app.repositories.audit_log import AuditLogRepository
+from app.repositories.document import DocumentRepository
+from app.repositories.document_chunk import DocumentChunkRepository
+from app.repositories.document_fact import DocumentFactRepository
+from app.repositories.workflow_step import WorkflowStepRepository
+from app.services.document_qa_service import DocumentQAService
+from app.services.document_service import DocumentService
+from app.services.retrieval_service import RetrievalService
+from app.services.workflow_execution_service import WorkflowExecutionService
 from app.storage.local_fs import LocalFileStorage
 from app.workflows.state_init import initialize_workflow_state
-from app.db.session import AsyncSessionLocal
-from app.repositories.document_chunk import DocumentChunkRepository
-from app.services.retrieval_service import RetrievalService
-from app.services.document_qa_service import DocumentQAService
+from app.core.security import get_current_user
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -36,11 +35,13 @@ router = APIRouter(prefix="/documents", tags=["documents"])
 class AskDocumentRequest(BaseModel):
     question: str
 
+
 class DocumentCitationResponse(BaseModel):
     chunk_id: str | None = None
     chunk_index: int | None = None
     score: float | None = None
     evidence: str | None = None
+
 
 class AskDocumentResponse(BaseModel):
     document_id: str
@@ -49,6 +50,7 @@ class AskDocumentResponse(BaseModel):
     ambiguity_note: str | None = None
     citations: list[DocumentCitationResponse]
     retrieval: dict[str, Any]
+
 
 def compute_fact_diff(old_facts: dict | None, new_facts: dict | None) -> dict:
     """
@@ -115,14 +117,16 @@ async def list_documents(
                 status = latest_run.status
                 run_id = latest_run.id
 
-        enriched.append({
-            "id": doc.id,
-            "name": doc.name,
-            "created_at": doc.created_at,
-            "status": status,
-            "workflow_run_id": run_id,
-            "document_version_id": version_id,
-        })
+        enriched.append(
+            {
+                "id": doc.id,
+                "name": doc.name,
+                "created_at": doc.created_at,
+                "status": status,
+                "workflow_run_id": run_id,
+                "document_version_id": version_id,
+            }
+        )
 
     return enriched
 
@@ -175,7 +179,7 @@ async def get_document_facts(
     document_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
-):
+    ):
     doc_repo = DocumentRepository(db)
     doc = await doc_repo.get(document_id, current_user.id)
     if not doc:
@@ -190,44 +194,116 @@ async def get_document_facts(
     result = await db.execute(stmt)
     return result.scalars().all()
 
+
 @router.post("/{document_id}/ask", response_model=AskDocumentResponse)
 async def ask_document(
     document_id: str,
     payload: AskDocumentRequest,
-    current_user=Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ):
     async with AsyncSessionLocal() as session:
-        # 1) Load document and verify ownership
+
+        #
+        # Verify ownership
+        #
         doc_repo = DocumentRepository(session)
-        document = await doc_repo.get(uuid.UUID(document_id), current_user.id)
+
+        document = await doc_repo.get(
+            uuid.UUID(document_id),
+            current_user.id,
+        )
 
         if not document:
-            raise HTTPException(status_code=404, detail="Document not found")
+            raise HTTPException(
+                status_code=404,
+                detail="Document not found",
+            )
 
-        # 2) Build retrieval + QA services
-        chunk_repo = DocumentChunkRepository(session)
-        retrieval_service = RetrievalService(chunk_repo=chunk_repo)
-        qa_service = DocumentQAService(retrieval_service=retrieval_service)
-
+        #
+        # Latest immutable fact snapshot
+        #
         fact_repo = DocumentFactRepository(session)
-        latest_fact = await fact_repo.get_latest_for_document(document_id)
+
+        latest_fact = await fact_repo.get_latest_for_document(
+            document_id
+        )
 
         document_type = "unknown"
         document_facts = None
+        fact_source = "none"
 
         if latest_fact:
-            document_facts = latest_fact.facts
-            document_type = latest_fact.facts.get("document_type", "unknown")
 
-        result = await qa_service.answer_question(
+            document_facts = latest_fact.facts or {}
+
+            document_type = document_facts.get(
+                "document_type",
+                "unknown",
+            )
+
+            fact_source = (
+                "manual"
+                if latest_fact.edited_by
+                else "workflow"
+            )
+
+        #
+        # ------------------------------------------
+        # Deterministic Answer Layer
+        # ------------------------------------------
+        #
+
+        deterministic_service = DeterministicAnswerService()
+
+        deterministic = deterministic_service.answer(
+            question=payload.question,
+            document_facts=document_facts,
+            fact_source=fact_source,
+        )
+        print("=" * 80)
+        print("DETERMINISTIC RESULT")
+        print(deterministic)
+        print("=" * 80)
+        if deterministic is not None:
+
+            return {
+            "document_id": document_id,
+            "question": payload.question,
+            "answer_text": deterministic["formatted_value"],
+            "ambiguity_note": f"Answered deterministically from {deterministic['source']}.",
+            "citations": [],
+            "retrieval": {
+                "matched_by": deterministic["matched_by"],
+                "confidence": deterministic["confidence"],
+                "canonical_field": deterministic["canonical_field"],
+                "fact_key": deterministic["fact_key"],
+                "source": deterministic["source"],
+            },
+        }
+
+        #
+        # ------------------------------------------
+        # Retrieval + LLM Layer
+        # ------------------------------------------
+        #
+
+        chunk_repo = DocumentChunkRepository(session)
+
+        retrieval_service = RetrievalService(
+            chunk_repo=chunk_repo,
+        )
+
+        qa_service = DocumentQAService(
+            retrieval_service=retrieval_service,
+        )
+
+        return await qa_service.answer_question(
             document_id=document_id,
             question=payload.question,
             document_type=document_type,
             document_facts=document_facts,
+            fact_source=fact_source,
         )
-
-        return result
-    
 
 
 @router.get("/{document_id}/workflow-steps")
@@ -322,18 +398,20 @@ async def get_document_audit_logs(
             except Exception:
                 metadata = {"raw": metadata}
 
-        result.append({
-            "id": log.id,
-            "actor": log.actor,
-            "action": log.action,
-            "entity_type": log.entity_type,
-            "entity_id": log.entity_id,
-            "event_metadata": metadata,
-            "prev_hash": log.prev_hash,
-            "payload_hash": log.payload_hash,
-            "chain_hash": log.chain_hash,
-            "created_at": log.created_at,
-        })
+        result.append(
+            {
+                "id": log.id,
+                "actor": log.actor,
+                "action": log.action,
+                "entity_type": log.entity_type,
+                "entity_id": log.entity_id,
+                "event_metadata": metadata,
+                "prev_hash": log.prev_hash,
+                "payload_hash": log.payload_hash,
+                "chain_hash": log.chain_hash,
+                "created_at": log.created_at,
+            }
+        )
 
     return result
 
@@ -371,7 +449,7 @@ async def update_document_facts(
     if not diff:
         raise HTTPException(
             status_code=400,
-            detail="No changes detected. Manual snapshot not created."
+            detail="No changes detected. Manual snapshot not created.",
         )
 
     # 5) Create immutable manual snapshot
@@ -437,6 +515,7 @@ async def update_document_facts(
     return new_fact
 
 
+
 @router.get("/{document_id}/download")
 async def download_document(
     document_id: uuid.UUID,
@@ -462,7 +541,7 @@ async def download_document(
     return FileResponse(
         path,
         media_type="application/pdf",
-        filename=doc.name
+        filename=doc.name,
     )
 
 
@@ -488,7 +567,7 @@ async def download_document_version(
     return FileResponse(
         path,
         media_type="application/pdf",
-        filename=f"v{version_number}_{doc.name}"
+        filename=f"v{version_number}_{doc.name}",
     )
 
 

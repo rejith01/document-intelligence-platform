@@ -644,3 +644,198 @@ function escapeHtml(value) {
 }
 
 initDocumentPage();
+
+// =====================================================
+// RAG Question Answering
+// =====================================================
+
+async function askDocumentQuestion() {
+
+    const questionInput = document.getElementById("rag-question");
+    const loading = document.getElementById("rag-loading");
+    const answerContainer = document.getElementById("rag-answer-container");
+    const answerText = document.getElementById("rag-answer-text");
+    const answerMeta = document.getElementById("rag-answer-meta");
+    const ambiguity = document.getElementById("rag-ambiguity");
+
+    const question = questionInput.value.trim();
+    const askButton = document.getElementById("ask-ai-btn");
+
+    if (!question) {
+        alert("Please enter a question.");
+        return;
+    }
+    askButton.disabled = true;
+    askButton.innerHTML = "⏳ Thinking...";
+    loading.style.display = "block";
+    answerContainer.style.display = "none";
+    ambiguity.style.display = "none";
+
+    try {
+
+        const token = auth.getToken();
+
+        const response = await fetch(
+            `${API_BASE}/documents/${documentId}/ask`,
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": `Bearer ${token}`
+                },
+                body: JSON.stringify({
+                    question: question
+                })
+            }
+        );
+
+        if (!response.ok) {
+            throw new Error("Unable to get answer.");
+        }
+
+        const result = await response.json();
+        console.log(result);
+        console.log(result.retrieval);
+        console.log(result.retrieval.confidence);
+        console.log(result.retrieval.matched_by);
+
+        answerText.textContent = result.answer_text;
+
+        const retrieval = result.retrieval || {};
+        answerMeta.innerHTML = `
+        <div class="rag-meta-grid">
+
+            <div class="rag-meta-card">
+                <div class="rag-meta-title">Matched By</div>
+                <div class="rag-meta-value">
+                    ${retrieval.matched_by || "RAG"}
+                </div>
+            </div>
+
+            <div class="rag-meta-card">
+                <div class="rag-meta-title">Confidence</div>
+                <div class="rag-meta-value">
+                    ${
+                        retrieval.confidence != null
+                            ? `${(retrieval.confidence * 100).toFixed(1)}%`
+                            : "-"
+                    }
+                </div>
+            </div>
+
+            <div class="rag-meta-card">
+                <div class="rag-meta-title">Embedding Model</div>
+                <div class="rag-meta-value">
+                    ${retrieval.source || "-"}
+                </div>
+            </div>
+
+        </div>
+        `;
+        // =====================================================
+        // Render Citations
+        // =====================================================
+
+        const citationsContainer = document.getElementById("rag-citations");
+
+        citationsContainer.innerHTML = "";
+
+        if (result.citations && result.citations.length > 0) {
+
+            const heading = document.createElement("h4");
+            heading.textContent = "Evidence";
+            heading.style.marginBottom = "16px";
+
+            citationsContainer.appendChild(heading);
+
+            result.citations.forEach((citation, index) => {
+
+                const card = document.createElement("div");
+
+                card.className = "rag-evidence-card";
+
+                card.innerHTML = `
+                <div class="rag-evidence-header">
+
+                    <div class="rag-evidence-title">
+                        Chunk #${citation.chunk_index}
+                    </div>
+
+                    <div class="rag-evidence-score">
+                        ${(Number(citation.score) * 100).toFixed(1)}% Match
+                    </div>
+
+                </div>
+
+                <div class="rag-evidence-text">
+
+                    ${citation.evidence}
+
+                </div>
+                `;
+
+                citationsContainer.appendChild(card);
+
+            });
+
+        }
+        else {
+
+            citationsContainer.innerHTML = `
+                <div style="
+                    margin-top:16px;
+                    color:#93a4c4;
+                ">
+                    No citations available.
+                </div>
+            `;
+
+        }
+        if (result.ambiguity_note) {
+
+            ambiguity.style.display = "block";
+            ambiguity.textContent = result.ambiguity_note;
+
+        } else {
+
+            ambiguity.style.display = "none";
+
+        }
+
+        answerContainer.style.display = "block";
+
+    }
+    catch (err) {
+
+        alert(err.message);
+
+    }
+    finally {
+
+        loading.style.display = "none";
+
+        askButton.disabled = false;
+
+        askButton.innerHTML = "✨ Ask AI";
+
+    }
+
+}
+
+const ragQuestion = document.getElementById("rag-question");
+
+if (ragQuestion) {
+
+    ragQuestion.addEventListener("keydown", (e) => {
+
+        if (e.key === "Enter" && !e.shiftKey) {
+
+            e.preventDefault();
+
+            askDocumentQuestion();
+
+        }
+
+    });
+
+}

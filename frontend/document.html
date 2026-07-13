@@ -52,6 +52,84 @@
                     </div>
                     <div id="latest-facts" class="fact-list"></div>
                 </div>
+
+
+                <!-- ===================================================== -->
+                <!-- Ask AI -->
+                <!-- ===================================================== -->
+
+                <div class="card ask-ai-card" style="margin-bottom:24px;">
+
+                    <div class="card-header">
+                        <h3>Ask AI</h3>
+                    </div>
+
+                    <p style="color:var(--text-secondary); margin-bottom:16px;">
+                        Ask questions about this document using semantic search.
+                    </p>
+
+                    <textarea
+                        id="rag-question"
+                        class="rag-input"
+                        rows="5"
+                        placeholder="Ask anything about this document...
+                    Examples:
+                    • What is the invoice number?
+                    • Who is the vendor?
+                    • What is the GST amount?"></textarea>
+
+                    <div style="margin-top:16px;">
+                        <button
+                            id="ask-ai-btn"
+                            class="btn btn-primary ask-ai-button"
+                            onclick="askDocumentQuestion()">
+
+                            ✨ Ask AI
+
+                        </button>
+                    </div>
+
+                    <div
+                        id="rag-loading"
+                        class="rag-loading"
+                        style="display:none;">
+
+                        <div class="spinner"></div>
+
+                        <span>Searching document and generating answer...</span>
+
+                    </div>
+
+                    <div
+                        id="rag-answer-container"
+                        style="display:none; margin-top:24px;">
+
+                        <h3>Answer</h3>
+
+                        <div
+                            id="rag-answer-text"
+                            class="rag-answer">
+                        </div>
+
+                        <div
+                            id="rag-answer-meta"
+                            style="margin-top:18px;">
+                        </div>
+
+                        <div
+                            id="rag-ambiguity"
+                            class="rag-warning"
+                            style="display:none;">
+                        </div>
+
+                        <div
+                            id="rag-citations"
+                            style="margin-top:24px;">
+                        </div>
+
+                    </div>
+
+                </div>
                 <!-- Workflow Execution Steps -->
                 <div class="card" style="margin-bottom: 24px;">
                     <div class="card-header">
