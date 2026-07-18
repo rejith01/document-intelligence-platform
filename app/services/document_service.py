@@ -21,22 +21,36 @@ class DocumentService:
     # Document functionality
     # -------------------------
 
-    async def create_document(self, name: str) -> Document:
+    async def create_document(
+        self,
+        name: str,
+        owner_id: uuid.UUID,
+    ) -> Document:
         if self.document_repo is None:
             raise RuntimeError(
                 "DocumentRepository not configured for DocumentService"
             )
 
-        document = Document(name=name)
+        document = Document(
+        name=name,
+        owner_id=owner_id,
+    )
         return await self.document_repo.create(document)
 
-    async def get_document(self, document_id: uuid.UUID) -> Document | None:
+    async def get_document(
+        self,
+        document_id: uuid.UUID,
+        owner_id: uuid.UUID,
+    ) -> Document | None:
         if self.document_repo is None:
             raise RuntimeError(
                 "DocumentRepository not configured for DocumentService"
             )
 
-        return await self.document_repo.get(document_id)
+        return await self.document_repo.get(
+        document_id,
+        owner_id,
+    )
 
     # -------------------------
     # Workflow execution

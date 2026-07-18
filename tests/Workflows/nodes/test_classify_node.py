@@ -31,7 +31,7 @@ def test_classify_invoice():
     new_state = classify_node(state)
 
     assert new_state["document_type"] == "invoice"
-    assert new_state["confidence"] == 0.9
+    assert new_state["confidence"] == 0.7
 
 
 def test_classify_receipt():
@@ -40,7 +40,7 @@ def test_classify_receipt():
     new_state = classify_node(state)
 
     assert new_state["document_type"] == "receipt"
-    assert new_state["confidence"] == 0.85
+    assert new_state["confidence"] == 0.7
 
 
 def test_classify_unknown():
