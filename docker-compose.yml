@@ -1,0 +1,47 @@
+version: "3.9"
+
+services:
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    container_name: docintel-backend
+
+    ports:
+      - "8000:8000"
+
+    env_file:
+      - .env
+
+    volumes:
+      - ./local_blobs:/app/local_blobs
+      - ./dev.db:/app/dev.db
+
+    restart: unless-stopped
+
+    networks:
+      - docintel-network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+
+    container_name: docintel-frontend
+
+    ports:
+      - "3000:80"
+
+    depends_on:
+      - backend
+
+    restart: unless-stopped
+
+    networks:
+      - docintel-network
+
+networks:
+  docintel-network:
+    driver: bridge

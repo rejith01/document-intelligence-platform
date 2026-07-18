@@ -6,9 +6,15 @@ from jose import JWTError, jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from app.models.user import User
+import os
+from dotenv import load_dotenv
 
+load_dotenv()
 # Configuration
-SECRET_KEY = "your-super-secret-key-for-dev"  # In production, use environment variable
+SECRET_KEY = os.getenv(
+    "JWT_SECRET_KEY",
+    "your-super-secret-key-for-dev",
+)  # In production, use environment variable
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60
 
